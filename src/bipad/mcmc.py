@@ -1,14 +1,38 @@
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping, Sequence
 
 import numpy as np
 
-from bipad.parameters import validate_config
+from bipad.likelihoods import LikelihoodTerm, coerce_likelihood_term
+from bipad.parameters import resolve_config_param_names, validate_config
+from bipad.tracking import NullTracker
 
 
 def unpack_theta(theta_batch: np.ndarray, param_names: Sequence[str]) -> dict[str, np.ndarray]:
     return {name: 10 ** theta_batch[:, index] for index, name in enumerate(param_names)}
+
+
+def resolve_parameter_batch(theta_batch: np.ndarray, config: Mapping[str, object]) -> dict[str, np.ndarray]:
+    config = validate_config(config)
+    param_names = config["names"]  # type: ignore[assignment]
+    fixed_params = config.get("fixed_params", {})  # type: ignore[assignment]
+
+    resolved = unpack_theta(theta_batch, param_names)
+    n_walkers = theta_batch.shape[0]
+
+    for name, value in fixed_params.items():
+        array = np.atleast_1d(np.asarray(value, dtype=float))
+        if array.size == 1 and n_walkers > 1:
+            array = np.repeat(array, n_walkers)
+        elif array.size != n_walkers:
+            raise ValueError(
+                f"Fixed parameter '{name}' has length {array.size}, expected 1 or {n_walkers}."
+            )
+        resolved[name] = array
+
+    return resolved
 
 
 def log_prior_vectorized(theta_batch: np.ndarray, config: Mapping[str, object]) -> np.ndarray:
@@ -27,10 +51,11 @@ def log_prior_vectorized(theta_batch: np.ndarray, config: Mapping[str, object]) 
 
     constraint = config.get("constraint")
     if constraint is not None:
-        params = unpack_theta(theta_batch, param_names)
+        params = resolve_parameter_batch(theta_batch, config)
+        all_param_names = resolve_config_param_names(config)
         physical = np.array(
             [
-                bool(constraint({name: params[name][row] for name in param_names}))
+                bool(constraint({name: params[name][row] for name in all_param_names}))
                 for row in range(n)
             ]
         )
@@ -50,11 +75,11 @@ def _normalize_observation(observation: Mapping[str, object]) -> dict[str, objec
 
 def _normalize_observations(
     *,
-    observations: Sequence[Mapping[str, object]] | None = None,
+    observations: Sequence[object] | None = None,
     xi_obs=None,
     theta_obs=None,
     theta_sigma=None,
-) -> list[dict[str, object]]:
+) -> list[LikelihoodTerm]:
     if observations is None:
         if xi_obs is None or theta_obs is None or theta_sigma is None:
             raise ValueError(
@@ -68,43 +93,21 @@ def _normalize_observations(
             }
         ]
 
-    return [_normalize_observation(observation) for observation in observations]
+    return [coerce_likelihood_term(observation) for observation in observations]
 
 
 def log_likelihood_vectorized(
     theta_batch: np.ndarray,
     model,
-    observations: Sequence[Mapping[str, object]],
+    observations: Sequence[LikelihoodTerm],
     config: Mapping[str, object],
 ) -> np.ndarray:
-    param_names = config["names"]  # type: ignore[assignment]
-    params = unpack_theta(theta_batch, param_names)
+    params = resolve_parameter_batch(theta_batch, config)
     n_walkers = theta_batch.shape[0]
     total_log_like = np.zeros(n_walkers)
 
     for observation in observations:
-        obs = _normalize_observation(observation)
-        obs_params = dict(params)
-
-        transform = obs.get("transform")
-        if transform is not None:
-            updates = transform(dict(params))
-            obs_params.update(updates)
-
-        _, theta_model_batch = model.evaluate(obs["xi_obs"], **obs_params)
-        theta_model_batch = np.atleast_2d(np.asarray(theta_model_batch, dtype=float))
-
-        theta_obs = np.asarray(obs["theta_obs"], dtype=float)
-        if theta_obs.ndim == 3:
-            theta_obs = theta_obs[0]
-
-        resid = theta_model_batch - theta_obs
-        sigma2 = np.asarray(obs["theta_sigma"], dtype=float) ** 2
-
-        total_log_like += -0.5 * np.sum(
-            (resid**2 / sigma2) + np.log(2 * np.pi * sigma2),
-            axis=1,
-        )
+        total_log_like += observation.log_likelihood_vectorized(model, params)
 
     return total_log_like
 
@@ -113,7 +116,7 @@ def log_posterior_vectorized(
     theta_batch: np.ndarray,
     config: Mapping[str, object],
     model,
-    observations: Sequence[Mapping[str, object]],
+    observations: Sequence[LikelihoodTerm],
 ) -> np.ndarray:
     lp = log_prior_vectorized(theta_batch, config)
 
@@ -126,6 +129,68 @@ def log_posterior_vectorized(
 
 def _default_log_center(bounds: tuple[float, float]) -> float:
     return 0.5 * (np.log10(bounds[0]) + np.log10(bounds[1]))
+
+
+def observation_count(observations: Sequence[LikelihoodTerm]) -> int:
+    return int(sum(observation.num_observations for observation in observations))
+
+
+def _default_postprocess_batch_size(observations: Sequence[LikelihoodTerm]) -> int:
+    largest_observation = max((int(observation.num_observations) for observation in observations), default=1)
+    target_model_rows = 131_072
+    return max(32, target_model_rows // max(1, largest_observation))
+
+
+def _batched_log_likelihood(
+    theta_batch: np.ndarray,
+    model,
+    observations: Sequence[LikelihoodTerm],
+    config: Mapping[str, object],
+    *,
+    batch_size: int,
+) -> np.ndarray:
+    if batch_size <= 0:
+        raise ValueError("batch_size must be positive.")
+
+    chunks = []
+    for start in range(0, theta_batch.shape[0], batch_size):
+        stop = min(start + batch_size, theta_batch.shape[0])
+        chunks.append(log_likelihood_vectorized(theta_batch[start:stop], model, observations, config))
+    return np.concatenate(chunks, axis=0) if chunks else np.empty(0, dtype=float)
+
+
+def compute_bic(max_log_likelihood: float, n_parameters: int, n_observations: int) -> float | None:
+    if n_observations <= 0 or not np.isfinite(max_log_likelihood):
+        return None
+    return float(n_parameters * np.log(n_observations) - 2.0 * max_log_likelihood)
+
+
+def _serialize_config(config: Mapping[str, object]) -> dict[str, object]:
+    serialized = dict(config)
+    if "constraint" in serialized:
+        serialized["constraint"] = repr(serialized["constraint"])
+    return serialized
+
+
+def _tracker_params(
+    config: Mapping[str, object],
+    *,
+    nwalkers: int,
+    nsteps: int,
+    burn_frac: float,
+    postprocess_batch_size: int,
+    observations: Sequence[LikelihoodTerm],
+) -> dict[str, object]:
+    return {
+        "active_parameters": ",".join(config["names"]),  # type: ignore[index]
+        "fixed_parameters": ",".join(sorted(config.get("fixed_params", {}).keys())),
+        "nwalkers": nwalkers,
+        "nsteps": nsteps,
+        "burn_frac": burn_frac,
+        "postprocess_batch_size": postprocess_batch_size,
+        "n_parameters": len(config["names"]),  # type: ignore[arg-type]
+        "n_observations": observation_count(observations),
+    }
 
 
 def _build_initial_positions(
@@ -202,6 +267,8 @@ def run_mcmc(
     initial_spreads: Mapping[str, float] | None = None,
     init_theta_log: np.ndarray | None = None,
     random_state: np.random.Generator | None = None,
+    postprocess_batch_size: int | None = None,
+    tracker=None,
 ):
     import emcee
 
@@ -212,8 +279,13 @@ def run_mcmc(
         theta_obs=theta_obs,
         theta_sigma=theta_sigma,
     )
+    tracker = tracker or NullTracker()
+    if postprocess_batch_size is None:
+        postprocess_batch_size = _default_postprocess_batch_size(observations_list)
 
     ndim = len(config["names"])  # type: ignore[arg-type]
+    if ndim == 0:
+        raise ValueError("At least one parameter must remain free for inference.")
     if init_theta_log is None:
         p0 = _build_initial_positions(
             config,
@@ -228,32 +300,105 @@ def run_mcmc(
             raise ValueError(f"init_theta_log must have shape {(nwalkers, ndim)}.")
         p0 = init_theta_log
 
-    sampler = emcee.EnsembleSampler(
-        nwalkers,
-        ndim,
-        log_posterior_vectorized,
-        args=(config, model, observations_list),
-        vectorize=True,
+    tracker.start_run()
+    tracker.log_params(
+        _tracker_params(
+            config,
+            nwalkers=nwalkers,
+            nsteps=nsteps,
+            burn_frac=burn_frac,
+            postprocess_batch_size=postprocess_batch_size,
+            observations=observations_list,
+        )
     )
-    sampler.run_mcmc(p0, nsteps, progress=True)
+    tracker.log_dict(
+        {
+            "config": _serialize_config(config),
+            "observations": [observation.summary() for observation in observations_list],
+        },
+        "bipad_run_config.json",
+    )
 
-    burn = int(burn_frac * nsteps)
+    start_time = time.perf_counter()
+    status = "FAILED"
     try:
-        tau = sampler.get_autocorr_time(discard=burn, c=1)
-        thin = int(np.min(tau) / 2) if np.min(tau) > 0 else 1
-    except Exception:
-        thin = 1
+        sampler = emcee.EnsembleSampler(
+            nwalkers,
+            ndim,
+            log_posterior_vectorized,
+            args=(config, model, observations_list),
+            vectorize=True,
+        )
+        sampler.run_mcmc(p0, nsteps, progress=True)
 
-    flat_logp = sampler.get_log_prob(discard=burn, flat=True, thin=thin)
-    flat_samples_log = sampler.get_chain(discard=burn, flat=True, thin=thin)
-    flat_samples = 10**flat_samples_log
-    map_idx = int(np.argmax(flat_logp))
+        burn = int(burn_frac * nsteps)
+        try:
+            tau = sampler.get_autocorr_time(discard=burn, c=1)
+            thin = int(np.min(tau) / 2) if np.min(tau) > 0 else 1
+        except Exception:
+            thin = 1
 
-    return {
-        "samples": flat_samples,
-        "logp": flat_logp,
-        "map": flat_samples[map_idx],
-        "sampler": sampler,
-        "thin": thin,
-        "acceptance_fraction": float(np.mean(sampler.acceptance_fraction)),
-    }
+        flat_logp = sampler.get_log_prob(discard=burn, flat=True, thin=thin)
+        flat_samples_log = sampler.get_chain(discard=burn, flat=True, thin=thin)
+        flat_samples = 10**flat_samples_log
+        flat_loglike = _batched_log_likelihood(
+            flat_samples_log,
+            model,
+            observations_list,
+            config,
+            batch_size=postprocess_batch_size,
+        )
+
+        map_idx = int(np.argmax(flat_logp))
+        mle_idx = int(np.argmax(flat_loglike))
+        n_observations = observation_count(observations_list)
+        n_parameters = ndim
+        max_loglike = float(flat_loglike[mle_idx])
+        bic = compute_bic(max_loglike, n_parameters, n_observations)
+        acceptance_fraction = float(np.mean(sampler.acceptance_fraction))
+        runtime_seconds = time.perf_counter() - start_time
+
+        results = {
+            "samples": flat_samples,
+            "samples_log": flat_samples_log,
+            "logp": flat_logp,
+            "loglike": flat_loglike,
+            "parameter_names": list(config["names"]),
+            "all_parameter_names": list(resolve_config_param_names(config)),
+            "map": flat_samples[map_idx],
+            "map_log": flat_samples_log[map_idx],
+            "mle": flat_samples[mle_idx],
+            "mle_log": flat_samples_log[mle_idx],
+            "max_loglike": max_loglike,
+            "bic": bic,
+            "n_parameters": n_parameters,
+            "n_observations": n_observations,
+            "sampler": sampler,
+            "thin": thin,
+            "acceptance_fraction": acceptance_fraction,
+            "fixed_params": dict(config.get("fixed_params", {})),
+            "runtime_seconds": runtime_seconds,
+        }
+
+        tracker.log_metrics(
+            {
+                "acceptance_fraction": acceptance_fraction,
+                "thin": thin,
+                "postprocess_batch_size": postprocess_batch_size,
+                "max_loglike": max_loglike,
+                "bic": bic,
+                "runtime_seconds": runtime_seconds,
+            }
+        )
+        tracker.log_dict(
+            {
+                "map": results["map"].tolist(),
+                "mle": results["mle"].tolist(),
+                "fixed_params": results["fixed_params"],
+            },
+            "bipad_results_summary.json",
+        )
+        status = "FINISHED"
+        return results
+    finally:
+        tracker.end_run(status=status)

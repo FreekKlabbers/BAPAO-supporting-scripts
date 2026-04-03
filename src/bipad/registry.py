@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Callable
 
 from bipad.architectures import build_parameterized_dnn
-from bipad.parameters import canonicalize_param_names, model_columns_for
+from bipad.parameters import canonicalize_param_names, model_columns_for, resolve_config_param_names
 from bipad.surrogates import SurrogateModel
 
 ModelBuilder = Callable[[tuple[str, ...]], object]
@@ -122,8 +122,12 @@ def _load_model(spec: ModelSpec):
     )
 
 
-def build_surrogate(param_names) -> SurrogateModel:
-    key = canonicalize_param_names(param_names)
+def build_surrogate(param_names, fixed_params: dict[str, float] | None = None) -> SurrogateModel:
+    if isinstance(param_names, dict):
+        key = resolve_config_param_names(param_names)
+    else:
+        key = canonicalize_param_names([*param_names, *(fixed_params or {}).keys()])
+
     if key not in MODEL_REGISTRY:
         available = ", ".join(str(entry) for entry in sorted(MODEL_REGISTRY))
         raise ValueError(f"No surrogate model is registered for {key}. Available: {available}")

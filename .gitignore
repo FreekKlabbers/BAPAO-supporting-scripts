@@ -11,3 +11,5 @@ dist/
 output/
 
 .vscode/
+data/
+mlruns/

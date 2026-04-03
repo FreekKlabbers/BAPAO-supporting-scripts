@@ -31,6 +31,29 @@ class RegistryTests(unittest.TestCase):
 
         self.assertEqual(theta.shape, (2, 2))
 
+    def test_build_surrogate_can_use_config_with_fixed_params(self):
+        model = RecordingModel()
+        register_model_instance(("s0", "k", "r"), model)
+
+        surrogate = build_surrogate(
+            {
+                "names": ["s0", "r"],
+                "bounds": {
+                    "s0": (1e-6, 1e-1),
+                    "r": (1e-12, 1e-3),
+                },
+                "fixed_params": {"k": 1e-1},
+            }
+        )
+        _, theta = surrogate.evaluate(
+            np.array([0.5]),
+            s0=np.array([1e-4]),
+            r=np.array([1e-6]),
+            k=np.array([1e-1]),
+        )
+
+        self.assertEqual(np.asarray(theta).shape, (1,))
+
     def test_surrogate_projects_canonical_inputs_to_model_specific_columns(self):
         model = RecordingModel()
         register_model_instance(
