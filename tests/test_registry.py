@@ -1,0 +1,59 @@
+import unittest
+
+import numpy as np
+
+from bipad.registry import build_surrogate, register_model_instance
+
+
+class RecordingModel:
+    def __init__(self):
+        self.last_inputs = None
+
+    def __call__(self, inputs, training=False):
+        self.last_inputs = np.asarray(inputs, dtype=float)
+        logits = np.sum(self.last_inputs, axis=1, keepdims=True)
+        aux = np.zeros_like(logits)
+        return np.concatenate([logits, aux], axis=1)
+
+
+class RegistryTests(unittest.TestCase):
+    def test_registry_accepts_new_parameter_combinations_without_code_changes(self):
+        model = RecordingModel()
+        register_model_instance(("s0", "k", "s_CVD"), model)
+
+        surrogate = build_surrogate(["s_CVD", "k", "s0"])
+        _, theta = surrogate.evaluate(
+            np.array([0.25, 0.75]),
+            s0=np.array([1e-4, 2e-4]),
+            k=np.array([1e-1, 2e-1]),
+            s_CVD=np.array([1e-7, 2e-7]),
+        )
+
+        self.assertEqual(theta.shape, (2, 2))
+
+    def test_surrogate_projects_canonical_inputs_to_model_specific_columns(self):
+        model = RecordingModel()
+        register_model_instance(
+            ("s0", "k", "d0"),
+            model,
+            model_columns=("k", "s0", "r", "d0"),
+        )
+
+        surrogate = build_surrogate(["s0", "k", "d0"])
+        surrogate.evaluate(
+            np.array([0.1, 0.9]),
+            s0=np.array([1e-4]),
+            k=np.array([1e-2]),
+            d0=np.array([1e-6]),
+        )
+
+        self.assertEqual(model.last_inputs.shape, (2, 5))
+        np.testing.assert_allclose(model.last_inputs[:, 0], [0.1, 0.9])
+        np.testing.assert_allclose(model.last_inputs[:, 1], np.log10([1e-2, 1e-2]))
+        np.testing.assert_allclose(model.last_inputs[:, 2], [1e-4, 1e-4])
+        np.testing.assert_allclose(model.last_inputs[:, 3], [0.0, 0.0])
+        np.testing.assert_allclose(model.last_inputs[:, 4], [1e-6, 1e-6])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,69 @@
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+[project]
+name = "BIPAD"
+dynamic = ["version"]
+description = "Bayesian inference for parameterized ALD with modular MCMC and surrogate models"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.9"
+
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+]
+
+dependencies = [
+    "emcee",
+    "matplotlib",
+    "numpy",
+    "scipy",
+    "tensorflow>=2.10",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff",
+]
+
+[tool.hatch.version]
+source = "vcs"
+fallback-version = "0.1.0dev"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "./src/bipad/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = [
+    "src/bipad",
+]
+artifacts = [
+    "src/bipad/models/*.weights.h5",
+]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/examples",
+    "/README.md",
+    "/pyproject.toml",
+]
+
+[tool.hatch.envs.default]
+dependencies = [
+    "ipykernel",
+    "ipython",
+]
+
+[tool.ruff]
+target-version = "py39"
+line-length = 100
+exclude = ["*.ipynb"]
+
+[tool.ruff.lint]
+extend-select = ["F", "E", "W", "UP", "B", "C4", "SIM", "RUF"]
+
