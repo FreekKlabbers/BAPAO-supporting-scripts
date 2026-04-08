@@ -1,3 +1,10 @@
+"""Parallel batch validation of synthetic paired-profile cases.
+
+Demonstrates large-scale synthetic validation workflow: generates 20 synthetic
+paired-profile cases with known truth parameters, runs MCMC inference in parallel,
+and writes results to CSV for posterior analysis.
+"""
+
 import numpy as np
 
 from bipad import (

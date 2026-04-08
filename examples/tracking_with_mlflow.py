@@ -1,3 +1,10 @@
+"""MCMC example with MLflow tracking and auxiliary Gaussian observations.
+
+Demonstrates integration with MLflow for experiment tracking and use of
+composite likelihood terms: combines profile observations with auxiliary
+Gaussian observations (e.g., bulk property measurements).
+"""
+
 import numpy as np
 
 from bipad import MLflowTracker, build_surrogate, gaussian_observation, make_config, run_mcmc, single_profile_observation

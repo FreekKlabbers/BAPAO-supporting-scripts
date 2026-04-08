@@ -1,3 +1,10 @@
+"""Paired-profile plasma inference example with dose ratio scaling.
+
+Demonstrates two-profile inference where a dose_ratio parameter scales
+one profile relative to the other. Shows use of paired_profile_observations()
+helper for setting up multi-profile likelihood terms.
+"""
+
 import numpy as np
 
 from bipad import build_surrogate, paired_profile_observations, plasma_config, run_mcmc

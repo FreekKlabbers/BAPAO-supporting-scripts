@@ -1,3 +1,10 @@
+"""Minimal thermal profile MCMC example with synthetic data.
+
+Demonstrates the simplest BIPAD workflow: create a config, build a surrogate,
+and run MCMC inference on synthetic profile observations. Good starting point
+for understanding the basic inference pipeline.
+"""
+
 import numpy as np
 
 from bipad import build_surrogate, make_config, run_mcmc

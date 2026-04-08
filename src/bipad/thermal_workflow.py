@@ -1,3 +1,20 @@
+"""Thermal ALD characterization workflows and model comparison.
+
+This module provides end-to-end utilities for analyzing thermal ALD/CVD
+profile data: loading observations, running MCMC inference for multiple
+physics models, and comparing models via Bayesian Information Criterion.
+
+Key Functions:
+  run_thermal_bic_comparison: Full workflow for thermal data analysis
+  load_thermal_profile_csv: Parse experimental CSV profile data
+  build_thermal_comparison_specs: Create standard ALD model comparisons
+  summarize_posterior: Extract posterior statistics from MCMC results
+  compare_bic_runs: Compute BIC-based model ranking
+
+Key Classes:
+  ThermalModelSpec: Specification for thermal model configuration
+"""
+
 from __future__ import annotations
 
 import csv
@@ -39,12 +56,63 @@ DEFAULT_THERMAL_DESORPTION_BOUNDS = {
 
 @dataclass(frozen=True)
 class ThermalModelSpec:
+    """Specification for a thermal ALD model configuration.
+
+    Attributes
+    ----------
+    name : str
+        Unique identifier for the model (e.g., 'thermal_sk', 'thermal_skd0').
+    label : str
+        Human-readable label for plotting/reporting (e.g., '(s0, k)').
+    config : Mapping[str, object]
+        MCMC configuration dict with parameter names, bounds, etc.
+
+    Examples
+    --------
+    >>> spec = ThermalModelSpec(
+    ...     name='thermal_sk',
+    ...     label='(s0, k)',
+    ...     config={'names': ['s0', 'k'], 'bounds': {...}}
+    ... )
+    """
+
     name: str
     label: str
     config: Mapping[str, object]
 
 
 def load_thermal_profile_csv(path) -> dict[str, object]:
+    """Load thermal ALD profile from CSV file.
+
+    Parses a CSV file with 'Distance' and 'Normalized signal' columns,
+    extracting spatial points and coverage values for MCMC inference.
+
+    Parameters
+    ----------
+    path : str or PathLike
+        Path to CSV file. Expected columns: 'Distance', 'Normalized signal'.
+
+    Returns
+    -------
+    dict[str, object]
+        Dictionary with keys:
+        - 'xi_obs': Spatial points (np.ndarray)
+        - 'theta_obs': Normalized signal/coverage (np.ndarray)
+        - 'dataset_name': Filename stem
+        - 'source_path': Absolute path to CSV
+        - 'num_points': Number of observations
+
+    Raises
+    ------
+    ValueError
+        If required columns missing or CSV empty or cannot be parsed.
+
+    Examples
+    --------
+    >>> data = load_thermal_profile_csv('profile_data.csv')  # doctest: +SKIP
+    >>> data['num_points']  # doctest: +SKIP
+    42
+    """
     csv_path = Path(path)
     xi_obs = []
     theta_obs = []
@@ -83,6 +151,32 @@ def build_thermal_comparison_specs(
     bounds_sk: Mapping[str, tuple[float, float]] | None = None,
     bounds_skd0: Mapping[str, tuple[float, float]] | None = None,
 ) -> tuple[ThermalModelSpec, ThermalModelSpec]:
+    """Build standard thermal ALD model comparison specifications.
+
+    Creates two model specs: one for (s0, k) and one for (s0, k, d0)
+    parameters, using provided or default parameter bounds.
+
+    Parameters
+    ----------
+    bounds_sk : Mapping[str, tuple[float, float]], optional
+        Parameter bounds for s0 and k. If None, uses DEFAULT_THERMAL_BOUNDS.
+    bounds_skd0 : Mapping[str, tuple[float, float]], optional
+        Parameter bounds for s0, k, d0. If None, uses
+        DEFAULT_THERMAL_DESORPTION_BOUNDS.
+
+    Returns
+    -------
+    tuple[ThermalModelSpec, ThermalModelSpec]
+        Two model specs: (sk_model, skd0_model) with configs and labels.
+
+    Examples
+    --------
+    >>> sk_spec, skd0_spec = build_thermal_comparison_specs()
+    >>> sk_spec.name
+    'thermal_sk'
+    >>> skd0_spec.name
+    'thermal_skd0'
+    """
     sk_config = make_config(
         names=["s0", "k"],
         bounds=bounds_sk or DEFAULT_THERMAL_BOUNDS,
@@ -98,6 +192,34 @@ def build_thermal_comparison_specs(
 
 
 def summarize_posterior(results: Mapping[str, object]) -> dict[str, object]:
+    """Extract posterior statistics from MCMC results.
+
+    Computes MAP, MLE, mean, standard deviation, and percentile values
+    for each parameter from the MCMC sample chain.
+
+    Parameters
+    ----------
+    results : Mapping[str, object]
+        MCMC results dict with 'samples' (shape n_samples x n_params),
+        'map', 'mle', 'parameter_names', plus metrics like 'bic',
+        'max_loglike', 'acceptance_fraction', 'runtime_seconds'.
+
+    Returns
+    -------
+    dict[str, object]
+        Summary dict with:
+        - Scalar metrics: 'bic', 'max_loglike', 'acceptance_fraction',
+          'runtime_seconds', 'parameter_names'
+        - Per-parameter dicts: 'map', 'mle', 'posterior_mean', 'posterior_std',
+          'posterior_p16', 'posterior_p50', 'posterior_p84'
+
+    Examples
+    --------
+    >>> results = {'samples': np.random.randn(1000, 2), ...}  # doctest: +SKIP
+    >>> summary = summarize_posterior(results)  # doctest: +SKIP
+    >>> summary['posterior_p50']  # doctest: +SKIP
+    {'d0': ..., 's0': ...}
+    """
     samples = np.asarray(results["samples"], dtype=float)
     parameter_names = list(results["parameter_names"])
     summary: dict[str, object] = {
@@ -133,6 +255,38 @@ def summarize_posterior(results: Mapping[str, object]) -> dict[str, object]:
 
 
 def compare_bic_runs(run_payloads: Mapping[str, Mapping[str, object]]) -> dict[str, object]:
+    """Rank and compare models by BIC across multiple inference runs.
+
+    Extracts BIC and metadata from run payloads, sorts by BIC (lower is better),
+    computes delta-BIC relative to best model, and identifies overall best.
+
+    Parameters
+    ----------
+    run_payloads : Mapping[str, Mapping[str, object]]
+        Dictionary mapping model names to run dicts. Each run must contain
+        'results' dict with 'bic', 'max_loglike', 'n_parameters'.
+
+    Returns
+    -------
+    dict[str, object]
+        Comparison dict with:
+        - 'rows': List of comparison dicts sorted by BIC
+        - 'best_model': Name of best model
+        - 'best_label': Label of best model
+        - 'best_bic': BIC value of best model
+        Each row contains: 'name', 'label', 'bic', 'max_loglike',
+        'n_parameters', 'delta_bic'
+
+    Examples
+    --------
+    >>> payloads = {
+    ...     'model_A': {'results': {'bic': 100, ...}},
+    ...     'model_B': {'results': {'bic': 95, ...}}
+    ... }
+    >>> comp = compare_bic_runs(payloads)  # doctest: +SKIP
+    >>> comp['best_model']  # doctest: +SKIP
+    'model_B'
+    """
     rows = []
     for name, payload in run_payloads.items():
         results = payload["results"]
@@ -218,6 +372,78 @@ def run_thermal_bic_comparison(
     initial_estimates: Mapping[str, float] | None = None,
     initial_spreads: Mapping[str, float] | None = None,
 ) -> dict[str, object]:
+    """Execute complete thermal ALD characterization and model comparison workflow.
+
+    Loads experimental profile data, runs MCMC inference for multiple physics
+    models (default: (s0,k) and (s0,k,d0)), compares via BIC, and generates
+    publication-quality plots and JSON summaries. Supports external experiment
+    tracking (e.g., MLflow) for logging metrics and artifacts.
+
+    Parameters
+    ----------
+    dataset_path : str or PathLike
+        Path to CSV file with columns 'Distance' and 'Normalized signal'.
+    theta_sigma : float, optional
+        Observation noise level. Default 0.03.
+    ar : int, optional
+        Aspect ratio for physics model. Default 1000.
+    nwalkers : int, optional
+        Number of MCMC walkers. Default 64.
+    nsteps : int, optional
+        Number of MCMC steps per walker. Default 4000.
+    burn_frac : float, optional
+        Fraction of steps to discard as burn-in. Default 0.25.
+    postprocess_batch_size : int, optional
+        Batch size for post-processing (fine-tuning). If None, no post-processing.
+    output_dir : str or PathLike, optional
+        Output directory for figures and summaries. If None, auto-generated
+        in experiments/output/ with timestamp.
+    show_plots : bool, optional
+        If True, display plots interactively. Default False (batch-safe).
+    experiment_tracker : object, optional
+        Experiment tracking interface (e.g., MLflow). If None, uses NullTracker.
+    child_tracker_factory : callable, optional
+        Factory function to create trackers for individual model runs.
+        Called as child_tracker_factory(model_name, model_label).
+    model_specs : tuple of ThermalModelSpec, optional
+        Model specifications to compare. If None, uses default (sk, skd0).
+    surrogate_builder : callable, optional
+        Function to build surrogate model from config. Default: build_surrogate.
+    physics_model_factory : callable, optional
+        Factory for physics models. Default: PhysicsModel.
+    initial_estimates : Mapping[str, float], optional
+        Initial parameter estimates for MCMC walkers.
+    initial_spreads : Mapping[str, float], optional
+        Initial parameter spreads (log10-space) for walker initialization.
+
+    Returns
+    -------
+    dict[str, object]
+        Result dict with keys:
+        - 'dataset': Loaded profile data
+        - 'runs': Dict of run payloads by model name
+        - 'comparison': BIC comparison results
+        - 'output_dir': Path to output directory
+
+    Notes
+    -----
+    Generates artifacts:
+    - observed_profile.png: Raw data visualization
+    - {model_name}/{posterior_pairplot.png, chain_traces.png, fit_comparison.png}
+    - bic_comparison.png and bic_comparison.json
+    All JSON summaries include full posterior statistics and configurations.
+
+    Examples
+    --------
+    >>> result = run_thermal_bic_comparison(  # doctest: +SKIP
+    ...     'thermal_data.csv',
+    ...     theta_sigma=0.05,
+    ...     nsteps=2000,
+    ...     show_plots=False
+    ... )
+    >>> result['comparison']['best_model']  # doctest: +SKIP
+    'thermal_skd0'
+    """
     dataset = load_thermal_profile_csv(dataset_path)
     dataset_path = Path(dataset_path)
     output_root = (

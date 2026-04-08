@@ -1,3 +1,10 @@
+"""Plasma inference example with fixed rate constant.
+
+Demonstrates inference with fixed parameters: fixes k to a known value and
+samples over s0 and r (plasma-specific recombination parameter). Shows how to
+compute BIC for model comparison.
+"""
+
 import numpy as np
 
 from bipad import build_surrogate, make_config, run_mcmc

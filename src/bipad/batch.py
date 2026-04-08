@@ -1,9 +1,22 @@
+"""Batch inference and validation workflows.
+
+This module provides functions for running parallel MCMC inference across
+multiple test cases, managing output collection, and summarizing results.
+Supports distributed evaluation with progress tracking and CSV output.
+
+Key Functions:
+  sample_log_uniform_parameters: Generate random parameter samples in log-uniform space
+  run_inference_case: Execute MCMC inference for a single test case
+  run_parallel_validation: Run multiple inference cases in parallel
+  summarize_inference_row: Format inference results into a summary row
+"""
+
 from __future__ import annotations
 
 import csv
 import os
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
 import numpy as np
@@ -16,14 +29,50 @@ def sample_log_uniform_parameters(
     n_cases: int,
     bounds: Mapping[str, tuple[float, float]],
     *,
+    constraint=None,
     random_state=None,
 ) -> list[dict[str, float]]:
+    """Generate random parameter samples from log-uniform distributions.
+
+    Creates n_cases parameter dictionaries by sampling each parameter
+    uniformly in log10-space within specified bounds. Optionally applies
+    a constraint function to filter invalid cases.
+
+    Parameters
+    ----------
+    n_cases : int
+        Number of valid parameter cases to generate.
+    bounds : Mapping[str, tuple[float, float]]
+        Parameter name to (lower, upper) bound pairs for log-uniform sampling.
+    constraint : callable, optional
+        Constraint function taking param dict and returning bool.
+        If provided, only cases satisfying constraint are included.
+    random_state : int or np.random.Generator, optional
+        Random seed or generator for reproducibility.
+
+    Returns
+    -------
+    list[dict[str, float]]
+        List of n_cases dictionaries, each mapping parameter names to
+        float values sampled from log-uniform distributions.
+
+    Examples
+    --------
+    >>> bounds = {'d0': (0.1, 10.0), 's0': (0.01, 1.0)}
+    >>> cases = sample_log_uniform_parameters(5, bounds, random_state=42)
+    >>> len(cases)
+    5
+    >>> all('d0' in c and 's0' in c for c in cases)
+    True
+    """
     rng = np.random.default_rng(random_state)
     cases: list[dict[str, float]] = []
-    for _ in range(n_cases):
+    while len(cases) < n_cases:
         case = {}
         for name, (lo, hi) in bounds.items():
             case[name] = float(10 ** rng.uniform(np.log10(lo), np.log10(hi)))
+        if constraint is not None and not bool(constraint(case)):
+            continue
         cases.append(case)
     return cases
 
@@ -36,6 +85,50 @@ def summarize_inference_row(
     true_params: Mapping[str, float] | None = None,
     metadata: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
+    """Format MCMC inference results into a summary dictionary row.
+
+    Extracts and formats key inference outputs (BIC, MAP estimates, etc.)
+    along with fixed parameters, true values, and errors into a single
+    dictionary suitable for CSV export or result aggregation.
+
+    Parameters
+    ----------
+    case_id : object
+        Identifier for the inference case (arbitrary type).
+    config : Mapping[str, object]
+        Configuration dict with 'names' and optional 'fixed_params'.
+    results : Mapping[str, object]
+        MCMC results dict containing 'bic', 'map', 'acceptance_fraction',
+        'runtime_seconds', and optionally 'parameter_names'.
+    true_params : Mapping[str, float], optional
+        True parameter values for computing absolute/relative errors.
+    metadata : Mapping[str, object], optional
+        Additional metadata to include in output row.
+
+    Returns
+    -------
+    dict[str, object]
+        Summary row with keys: case_id, BIC metrics, parameter MAP estimates,
+        and error metrics (if true_params provided).
+
+    Examples
+    --------
+    >>> config = {'names': ['d0', 's0'], 'fixed_params': {}}
+    >>> results = {
+    ...     'bic': 150.5,
+    ...     'map': np.array([1.0, 0.5]),
+    ...     'acceptance_fraction': 0.25,
+    ...     'runtime_seconds': 60.0
+    ... }
+    >>> row = summarize_inference_row(
+    ...     case_id=1,
+    ...     config=config,
+    ...     results=results,
+    ...     true_params={'d0': 1.05, 's0': 0.48}
+    ... )
+    >>> row['bic']  # doctest: +SKIP
+    150.5
+    """
     row: dict[str, object] = {
         "case_id": case_id,
         "bic": results.get("bic"),
@@ -65,6 +158,46 @@ def summarize_inference_row(
 
 
 def run_inference_case(case: Mapping[str, object]) -> dict[str, object]:
+    """Execute MCMC inference for a single test case.
+
+    Runs a complete MCMC inference workflow given a case specification.
+    Loads or builds the surrogate model, executes MCMC sampling, and
+    summarizes results into a single dictionary row.
+
+    Parameters
+    ----------
+    case : Mapping[str, object]
+        Dictionary containing:
+        - 'config': MCMC configuration dict
+        - 'model': (optional) Pre-built surrogate model; if None, built from config
+        - 'observations': Likelihood terms or observation data
+        - 'xi_obs', 'theta_obs', 'theta_sigma': Observation arrays
+        - 'nwalkers', 'nsteps', 'burn_frac': MCMC hyperparameters
+        - 'initial_estimates', 'initial_spreads': Starting values
+        - 'random_state': RNG seed
+        - 'true_params': (optional) Ground truth for error computation
+        - 'metadata': (optional) Additional info to include in output
+        - 'case_id': (optional) Case identifier
+
+    Returns
+    -------
+    dict[str, object]
+        Summary row from summarize_inference_row with MCMC results.
+
+    Examples
+    --------
+    >>> case = {
+    ...     'case_id': 1,
+    ...     'config': config_dict,
+    ...     'theta_obs': obs_array,
+    ...     'xi_obs': xi_array,
+    ...     'nwalkers': 64,
+    ...     'nsteps': 2000
+    ... }
+    >>> row = run_inference_case(case)  # doctest: +SKIP
+    >>> 'bic' in row and 'd0_map' in row  # doctest: +SKIP
+    True
+    """
     config = case["config"]
     model = case.get("model")
     if model is None:
@@ -103,6 +236,48 @@ def run_parallel_validation(
     max_workers: int | None = None,
     progress: bool = True,
 ) -> list[dict[str, object]]:
+    """Execute MCMC inference for multiple cases in parallel.
+
+    Distributes inference cases across available CPU cores using a process
+    pool. Streams results to an optional CSV file as they complete.
+    Provides progress feedback with elapsed and estimated remaining time.
+
+    Parameters
+    ----------
+    cases : Sequence[Mapping[str, object]]
+        List of case specifications, each compatible with run_inference_case.
+    output_path : str or PathLike, optional
+        CSV file path for streaming results. If provided, results are written
+        to CSV as they complete (one row per case).
+    max_workers : int, optional
+        Maximum number of worker processes. Defaults to os.cpu_count().
+    progress : bool, optional
+        Whether to print progress messages to stdout. Default True.
+
+    Returns
+    -------
+    list[dict[str, object]]
+        List of summary rows from all completed inference cases
+        (order may differ from input cases due to parallel completion).
+
+    Notes
+    -----
+    Results are written to CSV incrementally as they complete, ensuring
+    data is not lost if execution is interrupted. Progress messages show
+    case completion index, case ID, elapsed time, and ETA.
+
+    Examples
+    --------
+    >>> cases = [case1_dict, case2_dict, case3_dict]
+    >>> results = run_parallel_validation(
+    ...     cases,
+    ...     output_path='results.csv',
+    ...     max_workers=4,
+    ...     progress=True
+    ... )  # doctest: +SKIP
+    >>> len(results) == len(cases)  # doctest: +SKIP
+    True
+    """
     rows: list[dict[str, object]] = []
     start_total = time.time()
 

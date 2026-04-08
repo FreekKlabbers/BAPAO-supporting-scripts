@@ -1,8 +1,10 @@
+import pickle
 import tempfile
 import unittest
 
 import numpy as np
 
+from bipad import constraint_s0_gt_d0, desorption_config, sample_log_uniform_parameters
 from bipad.batch import summarize_inference_row
 from bipad.plotting import plot_pairwise_posteriors
 from bipad.presets import make_config
@@ -73,6 +75,33 @@ class DummyPhysicsLikeConfigTests(unittest.TestCase):
 
         fig = plot_pairwise_posteriors(results, save_path=path, show_plot=False)
         self.assertIsNotNone(fig)
+
+    def test_desorption_config_is_picklable_for_process_pool(self):
+        config = desorption_config(
+            {
+                "s0": (1e-6, 1e-2),
+                "k": (1e-3, 1e1),
+                "d0": (1e-8, 1e-3),
+            }
+        )
+
+        payload = pickle.dumps(config)
+        self.assertGreater(len(payload), 0)
+
+    def test_sample_log_uniform_parameters_can_enforce_constraint(self):
+        cases = sample_log_uniform_parameters(
+            25,
+            {
+                "s0": (1e-6, 1e-2),
+                "k": (1e-3, 1e1),
+                "d0": (1e-8, 1e-3),
+            },
+            constraint=constraint_s0_gt_d0,
+            random_state=42,
+        )
+
+        self.assertEqual(len(cases), 25)
+        self.assertTrue(all(case["s0"] > case["d0"] for case in cases))
 
 
 if __name__ == "__main__":

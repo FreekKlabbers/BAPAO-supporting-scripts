@@ -1,7 +1,24 @@
+"""Likelihood terms for Bayesian parameter inference.
+
+Defines the protocol for likelihood evaluation and provides implementations
+for profile-based observations (1D coverage profiles) and scalar Gaussian
+observations. Supports parameter transformations and custom predictors.
+
+Key Classes:
+  LikelihoodTerm: Protocol for likelihood evaluation
+  ProfileObservation: For 1D coverage profile data
+  GaussianObservation: For scalar observables
+  ScaleParameterTransform: Parameter scaling transformation
+
+Key Functions:
+  coerce_likelihood_term: Convert mappings to likelihood terms
+"""
+
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Callable, Mapping, Protocol
+from typing import Callable, Protocol
 
 import numpy as np
 
@@ -11,18 +28,69 @@ Predictor = Callable[[object, ParameterBatch], object]
 
 
 class LikelihoodTerm(Protocol):
+    """Protocol for likelihood evaluation in MCMC inference.
+
+    Objects implementing this protocol can be used as likelihood terms in
+    Bayesian inference. Requires vectorized evaluation across walker ensemble.
+    """
+
     def log_likelihood_vectorized(self, model, params: ParameterBatch) -> np.ndarray:
+        """Compute log-likelihood for parameter ensemble.
+
+        Parameters
+        ----------
+        model : object
+            Surrogate or physics model with evaluate() method.
+        params : dict[str, np.ndarray]
+            Parameter batch with shape (n_walkers,) per parameter.
+
+        Returns
+        -------
+        np.ndarray
+            Log-likelihood values, shape (n_walkers,).
+        """
         ...
 
     @property
     def num_observations(self) -> int:
+        """Number of independent datapoints in observation.
+
+        Returns
+        -------
+        int
+            Count of observations used in likelihood calculation.
+        """
         ...
 
     def summary(self) -> dict[str, object]:
+        """Return summary metadata about observation.
+
+        Returns
+        -------
+        dict[str, object]
+            Dictionary with observation type, name, and configuration info.
+        """
         ...
 
 
 def _broadcast_prediction(prediction, observed) -> np.ndarray:
+    """Reshape prediction output to match observation broadcasting.
+
+    Handles various prediction shapes from model.evaluate() to ensure
+    compatibility with vectorized likelihood computation.
+
+    Parameters
+    ----------
+    prediction : array-like
+        Model prediction, shape varies (scalar, 1D, or 2D).
+    observed : array-like
+        Observation data for shape reference.
+
+    Returns
+    -------
+    np.ndarray
+        Reshaped prediction, shape (n_walkers, -1).
+    """
     observed = np.asarray(observed, dtype=float)
     pred = np.asarray(prediction, dtype=float)
 
@@ -40,6 +108,20 @@ def _broadcast_prediction(prediction, observed) -> np.ndarray:
 
 
 def _flatten_observed(value) -> np.ndarray:
+    """Flatten observation value to 1D array.
+
+    Handles scalar and array-like observations, converting to flattened float array.
+
+    Parameters
+    ----------
+    value : array-like
+        Observation value (scalar, 1D, or multidimensional).
+
+    Returns
+    -------
+    np.ndarray
+        Flattened 1D array.
+    """
     observed = np.asarray(value, dtype=float)
     if observed.ndim == 0:
         observed = observed.reshape(1)
@@ -47,6 +129,23 @@ def _flatten_observed(value) -> np.ndarray:
 
 
 def _apply_transform(params: ParameterBatch, transform: Transform | None) -> ParameterBatch:
+    """Apply optional parameter transformation.
+
+    If transform is provided, applies it to parameters and updates the batch.
+    Useful for dose scaling, unit conversions, or derived parameters.
+
+    Parameters
+    ----------
+    params : dict[str, np.ndarray]
+        Parameter batch.
+    transform : callable or None
+        Transformation function taking params dict, returning updated params dict.
+
+    Returns
+    -------
+    dict[str, np.ndarray]
+        Updated parameter batch (original if no transform).
+    """
     updated = dict(params)
     if transform is None:
         return updated
@@ -58,6 +157,35 @@ def _apply_transform(params: ParameterBatch, transform: Transform | None) -> Par
 
 @dataclass
 class ProfileObservation:
+    """Coverage profile observation for likelihood evaluation.
+
+    Represents a 1D spatial profile (e.g., ALD film thickness vs depth).
+    Supports custom predictors and parameter transformations.
+
+    Attributes
+    ----------
+    xi_obs : np.ndarray
+        Spatial points (normalized depth), shape (N,).
+    theta_obs : np.ndarray
+        Observed coverage/thickness, shape (N,).
+    theta_sigma : float or np.ndarray
+        Observation noise level(s).
+    transform : callable, optional
+        Parameter transformation applied before prediction.
+    predictor : callable, optional
+        Custom prediction function. If None, uses model.evaluate().
+    name : str, optional
+        Name/label for observation (e.g., 'profile_1').
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> xi = np.linspace(0, 1, 50)
+    >>> theta = 0.5 * xi
+    >>> sigma = 0.05
+    >>> obs = ProfileObservation(xi_obs=xi, theta_obs=theta, theta_sigma=sigma)
+    """
+
     xi_obs: object
     theta_obs: object
     theta_sigma: object
@@ -100,6 +228,34 @@ class ProfileObservation:
 
 @dataclass
 class GaussianObservation:
+    """Scalar Gaussian likelihood observation.
+
+    Represents a single or multiple scalar observables with Gaussian error model.
+    Requires explicit predictor function (unlike ProfileObservation).
+
+    Attributes
+    ----------
+    observed : float or np.ndarray
+        Observed value(s).
+    sigma : float or np.ndarray
+        Noise standard deviation(s).
+    predictor : callable
+        Function computing prediction from model: predictor(model, params) -> value.
+    transform : callable, optional
+        Parameter transformation applied before prediction.
+    name : str, optional
+        Name/label for observation.
+
+    Examples
+    --------
+    >>> obs = GaussianObservation(
+    ...     observed=5.0,
+    ...     sigma=0.1,
+    ...     predictor=lambda model, params: params['s0'] * params['k'],
+    ...     name='growth_rate'
+    ... )
+    """
+
     observed: object
     sigma: object
     predictor: Predictor
@@ -136,15 +292,83 @@ class GaussianObservation:
 
 @dataclass(frozen=True)
 class ScaleParameterTransform:
+    """Parameter scaling transformation for multi-condition observations.
+
+    Applies a scalar factor to a parameter (e.g., dose scaling in paired profiles).
+    Useful for linking observations that share parameters but at different scales.
+
+    Attributes
+    ----------
+    parameter : str
+        Parameter name to scale (e.g., 'k' for dose).
+    factor : float
+        Multiplicative factor to apply.
+
+    Examples
+    --------
+    >>> transform = ScaleParameterTransform(parameter='k', factor=2.0)
+    >>> result = transform({'k': np.array([100.0]), 's0': np.array([0.5])})
+    >>> result  # doctest: +SKIP
+    {'k': array([200.])}
+    """
+
     parameter: str
     factor: float
 
     def __call__(self, params: ParameterBatch) -> Mapping[str, object]:
+        """Apply scaling to specified parameter.
+
+        Parameters
+        ----------
+        params : dict[str, np.ndarray]
+            Parameter batch.
+
+        Returns
+        -------
+        dict[str, np.ndarray]
+            Dictionary with scaled parameter value only.
+        """
         return {self.parameter: params[self.parameter] * self.factor}
 
 
 def coerce_likelihood_term(observation) -> LikelihoodTerm:
-    if hasattr(observation, "log_likelihood_vectorized") and hasattr(observation, "num_observations"):
+    """Convert observation mapping or object to LikelihoodTerm.
+
+    Accepts either objects implementing the LikelihoodTerm protocol or
+    mappings with profile observation keys, converting the latter to
+    ProfileObservation instances.
+
+    Parameters
+    ----------
+    observation : LikelihoodTerm, dict, or Mapping
+        Either a LikelihoodTerm-compatible object or mapping with keys:
+        'xi_obs', 'theta_obs', 'theta_sigma' (required), plus optionally
+        'transform', 'predictor', 'name'.
+
+    Returns
+    -------
+    LikelihoodTerm
+        Likelihood term object ready for MCMC inference.
+
+    Raises
+    ------
+    TypeError
+        If observation type not recognized.
+    ValueError
+        If observation mapping missing required keys.
+
+    Examples
+    --------
+    >>> obs_dict = {
+    ...     'xi_obs': np.linspace(0, 1, 50),
+    ...     'theta_obs': np.ones(50) * 0.5,
+    ...     'theta_sigma': 0.05
+    ... }
+    >>> term = coerce_likelihood_term(obs_dict)  # doctest: +SKIP
+    """
+    if hasattr(observation, "log_likelihood_vectorized") and hasattr(
+        observation, "num_observations"
+    ):
         return observation
 
     if not isinstance(observation, Mapping):

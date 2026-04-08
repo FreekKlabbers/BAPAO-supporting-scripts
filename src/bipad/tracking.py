@@ -30,6 +30,16 @@ class NullTracker:
     def end_run(self, status: str = "FINISHED"):
         return None
 
+    def __enter__(self):
+        """Enter context manager."""
+        self.start_run()
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        """Exit context manager."""
+        self.end_run()
+        return False
+
     def log_params(self, params: Mapping[str, object]):
         return None
 
@@ -60,9 +70,23 @@ class MLflowTracker:
         self.run_name = run_name
         self.tags = dict(tags or {})
         self.nested = nested
-        base_dir = artifact_tmp_dir or os.environ.get("BIPAD_MLFLOW_TMP_DIR") or (Path.cwd() / ".bipad_mlflow_tmp")
+        base_dir = (
+            artifact_tmp_dir
+            or os.environ.get("BIPAD_MLFLOW_TMP_DIR")
+            or (Path.cwd() / ".bipad_mlflow_tmp")
+        )
         self.artifact_tmp_dir = Path(base_dir)
         self._owns_run = False
+
+    def __enter__(self):
+        """Enter context manager."""
+        self.start_run()
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        """Exit context manager."""
+        self.end_run()
+        return False
 
     def _mlflow(self):
         import mlflow
@@ -104,7 +128,9 @@ class MLflowTracker:
             self._mlflow().log_metrics(payload, step=step)
 
     def log_dict(self, payload: Mapping[str, object], artifact_file: str):
-        staged_path = self._stage_text(json.dumps(dict(payload), indent=2, sort_keys=True), artifact_file)
+        staged_path = self._stage_text(
+            json.dumps(dict(payload), indent=2, sort_keys=True), artifact_file
+        )
         self._log_staged_artifact(staged_path, artifact_file)
 
     def log_text(self, text: str, artifact_file: str):
