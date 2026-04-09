@@ -73,7 +73,7 @@ def plot_pairwise_posteriors(
     """Plot MCMC posterior distributions with adaptive visualization.
 
     For 1D: histogram. For 2D: KDE contours with marginals. For 3D: corner plot
-    with HPD regions. For 4+D: corner plot with scatter.
+    with HPD regions. For 4+D: corner plot with density contours.
 
     Can accept either:
     - Full results dict from run_mcmc() (backward compatible)
@@ -104,7 +104,9 @@ def plot_pairwise_posteriors(
     # Extract samples and names from either input format
     if results is not None:
         samples = np.asarray(results["samples"], dtype=float)
-        parameter_names = list(results.get("parameter_names", [f"p{i}" for i in range(samples.shape[1])]))
+        parameter_names = list(
+            results.get("parameter_names", [f"p{i}" for i in range(samples.shape[1])])
+        )
     else:
         if samples is None or parameter_names is None:
             raise ValueError("Must provide either results dict OR (samples, parameter_names) tuple")
@@ -136,7 +138,7 @@ def plot_pairwise_posteriors(
             show_plot=show_plot,
         )
 
-    elif n_params == 3:
+    elif n_params >= 3:
         # Three parameters: corner plot with HPD regions
         return plot_posterior_3d_fancy(
             samples,
@@ -147,35 +149,17 @@ def plot_pairwise_posteriors(
             show_plot=show_plot,
         )
 
+    # old backup code for 4+ parameters: corner plot with density contours
     else:
-        # Four or more: traditional corner plot with scatter
-        log_samples = np.log10(np.maximum(samples, 1e-12))
-        fig, axes = plt.subplots(n_params, n_params, figsize=(4 * n_params, 4 * n_params))
-
-        for i in range(n_params):
-            for j in range(n_params):
-                ax = axes[i, j]
-                if i == j:
-                    ax.hist(log_samples[:, j], bins=bins, color="steelblue", edgecolor="black")
-                    if truths and parameter_names[j] in truths:
-                        ax.axvline(np.log10(truths[parameter_names[j]]), color="red", linestyle="--")
-                else:
-                    ax.scatter(log_samples[:, j], log_samples[:, i], s=3, alpha=0.2, color="steelblue")
-                    if truths and parameter_names[j] in truths and parameter_names[i] in truths:
-                        ax.plot(
-                            np.log10(truths[parameter_names[j]]),
-                            np.log10(truths[parameter_names[i]]),
-                            "o",
-                            color="red",
-                        )
-
-                if i == n_params - 1:
-                    ax.set_xlabel(f"log10({parameter_names[j]})")
-                if j == 0:
-                    ax.set_ylabel(f"log10({parameter_names[i]})")
-
-        fig.tight_layout()
-        return _finish_figure(fig, save_path=save_path, show_plot=show_plot)
+        return plot_posterior_corner_density(
+            samples,
+            parameter_names,
+            truths=truths,
+            bins=bins,
+            title=f"Joint Posterior: {n_params}D Inference",
+            save_path=save_path,
+            show_plot=show_plot,
+        )
 
 
 def plot_profile_observations(
@@ -656,7 +640,9 @@ def plot_posterior_2d(
 
     # Create figure with GridSpec layout
     fig = plt.figure(figsize=(7, 7))
-    gs = gridspec.GridSpec(2, 2, width_ratios=[3, 1], height_ratios=[1, 3], hspace=0.05, wspace=0.05)
+    gs = gridspec.GridSpec(
+        2, 2, width_ratios=[3, 1], height_ratios=[1, 3], hspace=0.05, wspace=0.05
+    )
 
     ax_joint = fig.add_subplot(gs[1, 0])
     ax_hist_x = fig.add_subplot(gs[0, 0], sharex=ax_joint)
@@ -677,9 +663,7 @@ def plot_posterior_2d(
         p0_true = truths.get(parameter_names[0])
         p1_true = truths.get(parameter_names[1])
         if p0_true is not None and p1_true is not None:
-            ax_joint.plot(
-                np.log10(p0_true), np.log10(p1_true), "r*", markersize=12, label="True"
-            )
+            ax_joint.plot(np.log10(p0_true), np.log10(p1_true), "r*", markersize=12, label="True")
 
     ax_joint.legend(loc="upper right")
 
@@ -735,15 +719,14 @@ def plot_posterior_3d_fancy(
         The generated 3D posterior plot.
     """
     samples = np.asarray(samples, dtype=float)
-    if samples.shape[1] != 3:
-        raise ValueError(f"samples must have shape (n_samples, 3), got {samples.shape}")
+    dimensions = samples.shape[1]
 
     # Work in log10 space
     log_samples = np.log10(np.maximum(samples, 1e-12))
-    log_params = [log_samples[:, i] for i in range(3)]
+    log_params = [log_samples[:, i] for i in range(dimensions)]
     param_labels = [f"log₁₀({name})" for name in parameter_names]
 
-    fig, axes = plt.subplots(3, 3, figsize=(14, 13))
+    fig, axes = plt.subplots(dimensions, dimensions, figsize=(14, 13))
     fig.suptitle("Joint Posterior: 3D Inference", fontsize=16, fontweight="bold")
 
     def plot_2d_density(ax, xlog, ylog):
@@ -780,9 +763,14 @@ def plot_posterior_3d_fancy(
         ax.set_ylim(ylog.min(), ylog.max())
 
     # Diagonal: marginal histograms
-    for i in range(3):
+    for i in range(dimensions):
         ax = axes[i, i]
-        ax.hist(log_params[i], bins=bins, color="blue" if i == 0 else ("green" if i == 1 else "purple"), edgecolor="black")
+        ax.hist(
+            log_params[i],
+            bins=bins,
+            color="blue" if i == 0 else ("green" if i == 1 else "purple"),
+            edgecolor="black",
+        )
         ax.set_xlabel(param_labels[i])
         ax.set_ylabel("Count")
 
@@ -793,8 +781,8 @@ def plot_posterior_3d_fancy(
             )
 
     # Off-diagonal: 2D density plots
-    for i in range(3):
-        for j in range(3):
+    for i in range(dimensions):
+        for j in range(dimensions):
             if i != j:
                 ax = axes[i, j]
                 plot_2d_density(ax, log_params[j], log_params[i])
@@ -802,7 +790,11 @@ def plot_posterior_3d_fancy(
                 ax.set_ylabel(param_labels[i])
 
                 # True values
-                if truths is not None and parameter_names[j] in truths and parameter_names[i] in truths:
+                if (
+                    truths is not None
+                    and parameter_names[j] in truths
+                    and parameter_names[i] in truths
+                ):
                     ax.plot(
                         np.log10(truths[parameter_names[j]]),
                         np.log10(truths[parameter_names[i]]),
@@ -813,14 +805,155 @@ def plot_posterior_3d_fancy(
 
     # Legend
     from matplotlib.lines import Line2D
+
     legend_elements = [
         Line2D([0], [0], color="navy", lw=3, label="68% HPD"),
         Line2D([0], [0], color="black", lw=2, linestyle="--", label="95% HPD"),
     ]
     if truths is not None:
-        legend_elements.append(Line2D([0], [0], marker="o", color="w", markerfacecolor="red", markersize=6, label="True"))
+        legend_elements.append(
+            Line2D(
+                [0], [0], marker="o", color="w", markerfacecolor="red", markersize=6, label="True"
+            )
+        )
 
     fig.legend(handles=legend_elements, loc="upper right", fontsize=10)
     fig.tight_layout(rect=[0, 0, 1, 0.98])
 
+    return _finish_figure(fig, save_path=save_path, show_plot=show_plot)
+
+
+def plot_posterior_corner_density(
+    samples: np.ndarray,
+    parameter_names: Sequence[str],
+    *,
+    truths: Mapping[str, float] | None = None,
+    bins: int = 60,
+    title: str | None = None,
+    save_path=None,
+    show_plot: bool = True,
+):
+    """Plot a corner posterior with density contours for all parameter pairs.
+
+    Creates an N x N corner figure for N>=3 parameters. Diagonal cells show
+    marginal histograms and off-diagonal cells show 2D density contours with
+    HPD regions.
+
+    Parameters
+    ----------
+    samples : np.ndarray
+        Posterior samples, shape (n_samples, n_params), in linear space.
+    parameter_names : Sequence[str]
+        Names of the parameters.
+    truths : Mapping[str, float], optional
+        True parameter values for reference markers.
+    bins : int, optional
+        Number of histogram bins for marginals and density grids.
+    title : str, optional
+        Optional suptitle for the figure.
+    save_path : str or PathLike, optional
+        File path to save figure.
+    show_plot : bool, optional
+        If True, display figure. Default True.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        The generated posterior corner plot.
+    """
+    samples = np.asarray(samples, dtype=float)
+    n_params = samples.shape[1]
+    if n_params < 3:
+        raise ValueError(
+            f"plot_posterior_corner_density requires at least 3 parameters, got {n_params}"
+        )
+
+    log_samples = np.log10(np.maximum(samples, 1e-12))
+    param_labels = [f"log₁₀({name})" for name in parameter_names]
+
+    fig, axes = plt.subplots(
+        n_params, n_params, figsize=(4 * n_params, 4 * n_params), squeeze=False
+    )
+    if title is not None:
+        fig.suptitle(title, fontsize=16, fontweight="bold")
+
+    def plot_2d_density(ax, xlog, ylog):
+        H, xedges, yedges = np.histogram2d(xlog, ylog, bins=bins)
+        H = H.T
+
+        if H.sum() == 0:
+            return
+
+        H_norm = H / H.sum()
+        xcent = 0.5 * (xedges[:-1] + xedges[1:])
+        ycent = 0.5 * (yedges[:-1] + yedges[1:])
+        X, Y = np.meshgrid(xcent, ycent)
+
+        Hflat = H_norm.flatten()
+        idx = np.argsort(Hflat)[::-1]
+        Hsorted = Hflat[idx]
+        cumsum = np.cumsum(Hsorted)
+
+        level_68 = Hsorted[np.searchsorted(cumsum, 0.68)] if len(Hsorted) > 0 else 0
+        level_95 = Hsorted[np.searchsorted(cumsum, 0.95)] if len(Hsorted) > 0 else 0
+
+        ax.contourf(X, Y, H_norm, levels=40, cmap="Blues")
+        if level_95 > 0:
+            ax.contour(
+                X, Y, H_norm, levels=[level_95], colors="black", linewidths=1.5, linestyles="--"
+            )
+        if level_68 > 0:
+            ax.contour(X, Y, H_norm, levels=[level_68], colors="navy", linewidths=2.0)
+
+        ax.set_xlim(xlog.min(), xlog.max())
+        ax.set_ylim(ylog.min(), ylog.max())
+
+    for i in range(n_params):
+        for j in range(n_params):
+            ax = axes[i, j]
+            if i == j:
+                ax.hist(log_samples[:, j], bins=bins, color="steelblue", edgecolor="black")
+                if truths is not None and parameter_names[j] in truths:
+                    ax.axvline(np.log10(truths[parameter_names[j]]), color="red", linestyle="--")
+            else:
+                plot_2d_density(ax, log_samples[:, j], log_samples[:, i])
+                if (
+                    truths is not None
+                    and parameter_names[j] in truths
+                    and parameter_names[i] in truths
+                ):
+                    ax.plot(
+                        np.log10(truths[parameter_names[j]]),
+                        np.log10(truths[parameter_names[i]]),
+                        "o",
+                        color="red",
+                    )
+
+            if i < n_params - 1:
+                ax.set_xticklabels([])
+                ax.tick_params(labelbottom=False)
+            else:
+                ax.set_xlabel(param_labels[j])
+
+            if j > 0:
+                ax.set_yticklabels([])
+                ax.tick_params(labelleft=False)
+            else:
+                ax.set_ylabel(param_labels[i])
+
+    from matplotlib.lines import Line2D
+
+    legend_elements = [
+        Line2D([0], [0], color="navy", lw=3, label="68% HPD"),
+        Line2D([0], [0], color="black", lw=1.5, linestyle="--", label="95% HPD"),
+    ]
+    if truths is not None:
+        legend_elements.append(
+            Line2D(
+                [0], [0], marker="o", color="w", markerfacecolor="red", markersize=6, label="True"
+            )
+        )
+
+    fig.legend(handles=legend_elements, loc="upper right", fontsize=10)
+    fig.tight_layout(rect=[0, 0, 1, 0.96])
     return _finish_figure(fig, save_path=save_path, show_plot=show_plot)

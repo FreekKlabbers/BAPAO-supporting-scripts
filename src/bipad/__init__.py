@@ -18,7 +18,7 @@ from bipad.mcmc import (
     unpack_theta,
 )
 from bipad.parameters import PARAM_ORDER
-from bipad.physics import PhysicsModel
+from bipad.physics import DoseBasedContinuumUnified, PhysicsModel
 from bipad.plotting import (
     plot_bic_comparison,
     plot_chain_traces,
@@ -62,6 +62,7 @@ __all__ = [
     "DEFAULT_THERMAL_DESORPTION_BOUNDS",
     "MODEL_REGISTRY",
     "PARAM_ORDER",
+    "DoseBasedContinuumUnified",
     "GaussianObservation",
     "MLflowTracker",
     "NullTracker",

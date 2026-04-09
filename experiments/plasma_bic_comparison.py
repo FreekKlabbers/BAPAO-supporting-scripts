@@ -24,10 +24,12 @@ from __future__ import annotations
 import argparse
 import csv
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
-import matplotlib.pyplot as plt
 import numpy as np
+
+from bipad.plotting import plot_profile_fit
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = REPO_ROOT / "src"
@@ -37,6 +39,7 @@ if str(SRC_ROOT) not in sys.path:
 from bipad import (
     MLflowTracker,
     NullTracker,
+    PhysicsModel,
     build_surrogate,
     compute_bic,
     constraint_s0_gt_d0,
@@ -47,6 +50,22 @@ from bipad import (
     plot_pairwise_posteriors,
     run_mcmc,
 )
+
+
+def _to_physical_param_map(results: Mapping[str, object], key: str = "map") -> dict[str, float]:
+    parameter_names = list(results["parameter_names"])
+    values = np.asarray(results[key], dtype=float)
+    return {name: float(values[index]) for index, name in enumerate(parameter_names)}
+
+
+def _predict_surrogate_profile(
+    model, xi_obs: np.ndarray, params: Mapping[str, float]
+) -> np.ndarray:
+    _, theta_pred = model.evaluate(
+        xi_obs,
+        **{name: np.asarray([value], dtype=float) for name, value in params.items()},
+    )
+    return np.asarray(theta_pred, dtype=float).reshape(-1)
 
 
 def load_plasma_profile_csv(path: Path) -> dict[str, object]:
@@ -139,7 +158,7 @@ def parse_args():
     parser.add_argument(
         "--profile1",
         type=Path,
-        default=REPO_ROOT / "data" / "plasma" / "SiO2_arts_120s.csv",
+        default=REPO_ROOT / "data" / "plasma" / "SiO2_arts_3.8s.csv",
         help="Path to first plasma CSV profile (Distance, Normalized signal columns).",
     )
     parser.add_argument(
@@ -159,7 +178,7 @@ def parse_args():
         "--ar", type=int, default=1000, help="Aspect ratio used in the physics model."
     )
     parser.add_argument("--nwalkers", type=int, default=64, help="Number of emcee walkers.")
-    parser.add_argument("--nsteps", type=int, default=4000, help="Number of MCMC steps.")
+    parser.add_argument("--nsteps", type=int, default=10_000, help="Number of MCMC steps.")
     parser.add_argument("--burn-frac", type=float, default=0.25, help="Burn-in fraction.")
     parser.add_argument(
         "--postprocess-batch-size",
@@ -410,6 +429,41 @@ def main():
                     plt.show()
         except Exception as e:
             print(f"Warning: Could not generate trace plot for {model_name}: {e}")
+
+        try:
+            for i, obs in enumerate(observations):  # loop over paired profiles
+                xi_obs = obs.xi_obs
+                theta_obs = obs.theta_obs
+
+                physics_model = PhysicsModel(AR=args.ar, N=1000)
+                map_params = _to_physical_param_map(results, key="map")
+                physics_xi, physics_pred = physics_model.evaluate(xi_obs, **map_params)
+                surrogate_pred = _predict_surrogate_profile(model, xi_obs, map_params)
+
+                plot_profile_fit(
+                    xi_obs=xi_obs,
+                    theta_obs=theta_obs,
+                    predictions=[
+                        {
+                            "xi_obs": xi_obs,
+                            "theta_pred": surrogate_pred,
+                            "label": "Surrogate MAP",
+                            "color": "tab:red",
+                        },
+                        {
+                            "xi_obs": physics_xi,
+                            "theta_pred": np.asarray(physics_pred, dtype=float),
+                            "label": "Physics MAP",
+                            "color": "tab:blue",
+                            "linestyle": "--",
+                        },
+                    ],
+                    title=f"{model_name}_{i + 1} fit",
+                    save_path=output_dir / f"fit_comparison_{model_name}_{i + 1}.png",
+                    show_plot=args.show_plots,
+                )
+        except Exception as e:
+            print(f"Warning: Could not generate profile fit plot for {model_name}: {e}")
 
     # BIC comparison plot
     try:
