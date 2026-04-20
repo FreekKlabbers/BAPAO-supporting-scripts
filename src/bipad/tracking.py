@@ -108,6 +108,9 @@ class MLflowTracker:
         if self.tags:
             mlflow.set_tags(self.tags)
 
+        if self.run_name is not None:
+            mlflow.set_tags({"mlflow.runName": self.run_name})
+
     def end_run(self, status: str = "FINISHED"):
         if self._owns_run:
             self._mlflow().end_run(status=status)

@@ -1,0 +1,690 @@
+from __future__ import annotations
+
+import math
+import pickle
+import shutil
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import tensorflow as tf
+from tensorflow import keras
+
+from bipad.architectures import build_parameterized_dnn
+from bipad.parameters import canonicalize_param_names, model_columns_for
+from bipad.tracking import MLflowTracker, NullTracker
+
+MODEL_FILENAME_MAP: dict[tuple[str, ...], str] = {
+    ("s0", "k"): "model_final_lbfgs_dnn_thermal.weights.h5",
+    ("s0", "k", "d0"): "model_final_lbfgs_dnn_desorp.weights.h5",
+    ("s0", "k", "r"): "model_final_lbfgs_dnn_plasma.weights.h5",
+    ("s0", "k", "r", "d0"): "model_final_lbfgs_dnn_desorp_recomb.weights.h5",
+    ("s0", "k", "s_CVD"): "model_final_lbfgs_dnn_thermal_cvd.weights.h5",
+    ("s0", "k", "d0", "s_CVD"): "model_final_lbfgs_dnn_desorp_cvd.weights.h5",
+    ("s0", "k", "r", "s_CVD"): "model_final_lbfgs_dnn_plasma_cvd.weights.h5",
+    ("s0", "k", "r", "d0", "s_CVD"): "model_final_lbfgs_dnn_desorp_recomb_cvd.weights.h5",
+}
+
+DATASET_PARAMETER_MAP = {
+    "s_CVD": "s0_CVD",
+}
+
+DEFAULT_PROMOTION_DIR = Path(__file__).resolve().parent / "models"
+DATASET_RESULTS_SUFFIX = "_results_"
+DATASET_SETTINGS_SUFFIX = "_settings_"
+
+
+@dataclass
+class TrainingResult:
+    run_name: str
+    active_param_names: tuple[str, ...]
+    checkpoint_path: Path
+    promoted_path: Path | None
+    best_loss: float
+    history: list[dict[str, float]]
+
+
+@dataclass
+class DatasetPair:
+    name: str
+    results_path: Path
+    settings_path: Path
+    active_param_names: tuple[str, ...]
+    model_columns: tuple[str, ...]
+
+
+def normalize_surrogate_result_entry(entry: Any) -> dict[str, Any]:
+    """Normalize supported surrogate result formats into a common dict shape."""
+    if isinstance(entry, dict):
+        return entry
+
+    if isinstance(entry, (list, tuple)):
+        if len(entry) != 2:
+            raise ValueError(f"Unexpected entry length: {len(entry)} for type {type(entry)}")
+
+        metadata, payload = entry
+        if isinstance(payload, dict):
+            return payload
+
+        if isinstance(payload, (list, tuple)) and len(payload) == 2:
+            first, second = payload
+
+            # Current dataset-builder format from run_transient_parallel:
+            # (job_settings, (xi, theta_total))
+            if isinstance(metadata, dict):
+                xi = np.asarray(first, dtype=float).reshape(-1)
+                theta = np.asarray(second, dtype=float).reshape(1, -1)
+                dose = np.asarray([float(metadata.get("k", 1e-5))], dtype=float)
+                return {
+                    "dose": dose,
+                    "xi": xi,
+                    "theta": theta,
+                    # The current training loss only uses theta, but keep a
+                    # placeholder array so the batch structure stays stable.
+                    "n": np.zeros_like(theta),
+                }
+
+            # Legacy fallback for older tuple-based pickles.
+            theta = np.asarray(first, dtype=float)
+            n = np.asarray(second, dtype=float)
+            dose = np.array([1e-5], dtype=float)
+            xi = np.linspace(0.1, 0.9, len(theta), dtype=float)
+            return {
+                "dose": dose,
+                "xi": xi,
+                "theta": theta.reshape(1, -1),
+                "n": n.reshape(1, -1),
+            }
+
+        return {"theta": payload}
+
+    raise ValueError(f"Unexpected result entry type: {type(entry)}")
+
+
+class SurrogatePickleDataset:
+    """Load surrogate training data stored as pickle result/settings pairs."""
+
+    def __init__(
+        self,
+        settings_path: Path | str,
+        results_path: Path | str,
+        model_columns: Sequence[str],
+        seed: int | None = None,
+        indices: Sequence[int] | None = None,
+    ):
+        self.settings_path = Path(settings_path)
+        self.results_path = Path(results_path)
+        self.settings = self._load_pickle(self.settings_path)
+        self.results = self._load_pickle(self.results_path)
+        if len(self.settings) != len(self.results):
+            raise ValueError(
+                f"Settings file has {len(self.settings)} entries but results file has {len(self.results)}."
+            )
+
+        self.model_columns = tuple(model_columns)
+        self.active_param_names = canonicalize_param_names(self.model_columns)
+        total_indices = np.arange(len(self.settings), dtype=np.int64)
+        self.indices = np.asarray(indices, dtype=np.int64) if indices is not None else total_indices
+        self.num = len(self.indices)
+        self._rng = np.random.default_rng(seed)
+
+    @staticmethod
+    def _load_pickle(path: Path) -> list[Any]:
+        with open(path, "rb") as handle:
+            data = pickle.load(handle)
+        if isinstance(data, list):
+            return data
+        return [data]
+
+    def _normalise_result(self, entry: Any) -> dict[str, Any]:
+        return normalize_surrogate_result_entry(entry)
+
+    def _settings_key(self, column_name: str) -> str:
+        return DATASET_PARAMETER_MAP.get(column_name, column_name)
+
+    @classmethod
+    def split(
+        cls,
+        settings_path: Path | str,
+        results_path: Path | str,
+        model_columns: Sequence[str],
+        *,
+        train_fraction: float = 0.8,
+        validation_fraction: float = 0.1,
+        test_fraction: float = 0.1,
+        seed: int | None = None,
+    ) -> tuple[SurrogatePickleDataset, SurrogatePickleDataset, SurrogatePickleDataset]:
+        total = cls(settings_path, results_path, model_columns, seed=seed)
+        if train_fraction < 0 or validation_fraction < 0 or test_fraction < 0:
+            raise ValueError("Split fractions must be non-negative.")
+        total_ratio = train_fraction + validation_fraction + test_fraction
+        if not math.isclose(total_ratio, 1.0, rel_tol=1e-9):
+            raise ValueError("train/validation/test fractions must sum to 1.0")
+
+        if total.num == 0:
+            raise ValueError("Cannot split an empty dataset.")
+
+        indices = np.arange(total.num, dtype=np.int64)
+        rng = np.random.default_rng(seed)
+        rng.shuffle(indices)
+
+        n_train = int(round(train_fraction * total.num))
+        n_val = int(round(validation_fraction * total.num))
+        n_test = total.num - n_train - n_val
+
+        if n_train == 0:
+            raise ValueError("Train split must contain at least one sample.")
+        if validation_fraction > 0 and n_val == 0:
+            raise ValueError(
+                "Validation split must contain at least one sample when validation_fraction > 0."
+            )
+        if test_fraction > 0 and n_test == 0:
+            raise ValueError("Test split must contain at least one sample when test_fraction > 0.")
+
+        train_indices = indices[:n_train]
+        val_indices = indices[n_train : n_train + n_val]
+        test_indices = indices[n_train + n_val :]
+
+        return (
+            cls(settings_path, results_path, model_columns, seed=seed, indices=train_indices),
+            cls(settings_path, results_path, model_columns, seed=seed, indices=val_indices),
+            cls(settings_path, results_path, model_columns, seed=seed, indices=test_indices),
+        )
+
+    def sample_data_batch(self, batch_size: int) -> list[tf.Tensor]:
+        xi_batch = []
+        k_log_batch = []
+        param_batches = {name: [] for name in self.model_columns if name != "k"}
+        theta_batch = []
+        n_batch = []
+
+        for _ in range(batch_size):
+            idx = int(self._rng.choice(self.indices))
+            setting = self.settings[idx]
+            result = self._normalise_result(self.results[idx])
+
+            d_idx = int(self._rng.integers(len(result["dose"])))
+            s_idx = int(self._rng.integers(len(result["xi"])))
+            dose = float(result["dose"][d_idx])
+
+            xi_batch.append([float(result["xi"][s_idx])])
+            k_log_batch.append([math.log10(max(dose, 1e-7))])
+            theta_batch.append([float(result["theta"][d_idx][s_idx])])
+            n_batch.append([float(result["n"][d_idx][s_idx])])
+
+            for name in param_batches:
+                param_name = self._settings_key(name)
+                param_batches[name].append([float(setting.get(param_name, 0.0))])
+
+        batch_tensors = [
+            tf.constant(xi_batch, tf.float32),
+            tf.constant(k_log_batch, tf.float32),
+        ]
+
+        for name in self.model_columns:
+            if name == "k":
+                continue
+            batch_tensors.append(tf.constant(param_batches[name], tf.float32))
+
+        batch_tensors.extend(
+            [tf.constant(theta_batch, tf.float32), tf.constant(n_batch, tf.float32)]
+        )
+        return batch_tensors
+
+
+def build_model_for_columns(model_columns: Sequence[str], width: int = 128, depth: int = 5):
+    return build_parameterized_dnn(model_columns=model_columns, width=width, depth=depth)
+
+
+def _make_tracker(
+    experiment_name: str | None,
+    run_name: str | None,
+    tags: dict[str, str] | None,
+    skip_mlflow: bool,
+    nested: bool = False,
+):
+    if skip_mlflow:
+        return NullTracker()
+    return MLflowTracker(
+        experiment_name=experiment_name, run_name=run_name, tags=tags, nested=nested
+    )
+
+
+def _build_input_batch(data_batch: list[tf.Tensor]) -> tf.Tensor:
+    inputs = [data_batch[0], data_batch[1]]
+    if len(data_batch) > 4:
+        inputs.extend(data_batch[2:-2])
+    return tf.concat(inputs, axis=1)
+
+
+def get_data_loss(
+    model: keras.Model,
+    data_batch: list[tf.Tensor],
+    weight_decay: float = 0.0,
+    training: bool = False,
+) -> tf.Tensor:
+    inputs = _build_input_batch(data_batch)
+    out = model(inputs, training=training)
+    theta_pred = tf.sigmoid(out[:, 0:1])
+
+    theta_true = data_batch[-2]
+    loss = tf.reduce_mean((theta_pred - theta_true) ** 2)
+    if weight_decay > 0.0:
+        reg = tf.add_n([tf.nn.l2_loss(v) for v in model.trainable_variables])
+        loss = loss + weight_decay * reg
+    return loss
+
+
+def _run_lbfgs_refinement(
+    model: keras.Model,
+    data_batch: list[tf.Tensor],
+    max_iterations: int = 2000,
+    num_correction_pairs: int = 50,
+):
+    try:
+        import tensorflow_probability as tfp
+    except ImportError as exc:  # pragma: no cover
+        raise RuntimeError(
+            "TensorFlow Probability is required for L-BFGS refinement. "
+            "Install it with the tracking extras or run without --no-lbfgs."
+        ) from exc
+
+    trainable_vars = model.trainable_variables
+    size_splits = [tf.size(v) for v in trainable_vars]
+
+    def set_weights(flat_weights: tf.Tensor):
+        split_weights = tf.split(flat_weights, size_splits)
+        for var, flat in zip(trainable_vars, split_weights):
+            var.assign(tf.reshape(flat, var.shape))
+
+    @tf.function
+    def value_and_gradients(flat_weights: tf.Tensor):
+        set_weights(flat_weights)
+        with tf.GradientTape() as tape:
+            loss = get_data_loss(model, data_batch)
+        grads = tape.gradient(loss, trainable_vars)
+        grads = [g if g is not None else tf.zeros_like(v) for g, v in zip(grads, trainable_vars)]
+        flat_grads = tf.concat([tf.reshape(tf.convert_to_tensor(g), [-1]) for g in grads], axis=0)
+        return loss, flat_grads
+
+    initial_weights = tf.concat([tf.reshape(v, [-1]) for v in trainable_vars], axis=0)
+    results = tfp.optimizer.lbfgs_minimize(
+        value_and_gradients,
+        initial_position=initial_weights,
+        max_iterations=max_iterations,
+        num_correction_pairs=num_correction_pairs,
+        tolerance=1e-9,
+    )
+    set_weights(results.position)
+    return float(results.objective_value)
+
+
+def evaluate_dataset(
+    model: keras.Model,
+    dataset: SurrogatePickleDataset,
+    batch_size: int,
+    steps: int,
+) -> float:
+    if steps <= 0:
+        raise ValueError("Evaluation steps must be positive.")
+    total = 0.0
+    for _ in range(steps):
+        batch = dataset.sample_data_batch(batch_size)
+        total += float(get_data_loss(model, batch, training=False).numpy())
+    return total / float(steps)
+
+
+def train_surrogate(
+    settings_path: Path | str,
+    results_path: Path | str,
+    model_columns: Sequence[str],
+    *,
+    batch_size: int = 1024,
+    epochs: int = 10_000,
+    lr: float = 1e-3,
+    weight_decay: float = 1e-5,
+    log_interval: int = 100,
+    validation_fraction: float = 0.1,
+    test_fraction: float = 0.1,
+    early_stopping_patience: int = 500,
+    validation_steps: int = 10,
+    test_steps: int = 20,
+    checkpoint_dir: Path | str | None = None,
+    checkpoint_prefix: str | None = None,
+    experiment_name: str | None = None,
+    run_name: str | None = None,
+    tags: dict[str, str] | None = None,
+    skip_mlflow: bool = False,
+    promote: bool = True,
+    promotion_dir: Path | str | None = None,
+    do_lbfgs: bool = False,
+    lbfgs_batch_size: int = 4096,
+    lbfgs_iterations: int = 2000,
+    seed: int | None = None,
+    nested: bool = False,
+) -> TrainingResult:
+    train_dataset, validation_dataset, test_dataset = SurrogatePickleDataset.split(
+        settings_path,
+        results_path,
+        model_columns,
+        train_fraction=1.0 - validation_fraction - test_fraction,
+        validation_fraction=validation_fraction,
+        test_fraction=test_fraction,
+        seed=seed,
+    )
+    model = build_model_for_columns(train_dataset.model_columns)
+
+    checkpoint_dir = Path(checkpoint_dir or Path.cwd() / "checkpoints")
+    checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    checkpoint_prefix = checkpoint_prefix or "surrogate"
+    run_name = run_name or f"{checkpoint_prefix}_{'_'.join(train_dataset.active_param_names)}"
+
+    tracker = _make_tracker(experiment_name, run_name, tags, skip_mlflow, nested=nested)
+    history: list[dict[str, float]] = []
+    best_loss = float("inf")
+    best_epoch = 0
+    patience_counter = 0
+    best_checkpoint = checkpoint_dir / f"{run_name}_best.weights.h5"
+
+    lr_schedule = keras.optimizers.schedules.ExponentialDecay(lr, 10_000, 0.9)
+    optimizer = keras.optimizers.Adam(learning_rate=lr_schedule)
+
+    @tf.function
+    def train_step(batch: list[tf.Tensor]) -> tf.Tensor:
+        with tf.GradientTape() as tape:
+            loss = get_data_loss(model, batch, weight_decay=weight_decay)
+        grads = tape.gradient(loss, model.trainable_variables)
+        clipped_grads = []
+        for grad, var in zip(grads, model.trainable_variables):
+            if grad is None:
+                clipped_grads.append(tf.zeros_like(var))
+            else:
+                clipped_grads.append(tf.clip_by_norm(grad, 1.0))
+        optimizer.apply_gradients(zip(clipped_grads, model.trainable_variables))
+        return loss
+
+    with tracker:
+        tracker.log_params(
+            {
+                "settings_path": str(settings_path),
+                "results_path": str(results_path),
+                "model_columns": ",".join(train_dataset.model_columns),
+                "batch_size": batch_size,
+                "epochs": epochs,
+                "lr": lr,
+                "weight_decay": weight_decay,
+                "validation_fraction": validation_fraction,
+                "test_fraction": test_fraction,
+                "early_stopping_patience": early_stopping_patience,
+                "validation_steps": validation_steps,
+                "test_steps": test_steps,
+                "do_lbfgs": do_lbfgs,
+            }
+        )
+
+        for epoch in range(1, epochs + 1):
+            batch = train_dataset.sample_data_batch(batch_size)
+            loss = float(train_step(batch).numpy())
+
+            if epoch % log_interval == 0 or epoch == 1 or epoch == epochs:
+                metrics = {"train_loss": loss}
+                if validation_dataset.num > 0:
+                    validation_loss = evaluate_dataset(
+                        model, validation_dataset, batch_size, validation_steps
+                    )
+                    metrics["validation_loss"] = validation_loss
+                    history.append(
+                        {
+                            "epoch": float(epoch),
+                            "train_loss": loss,
+                            "validation_loss": validation_loss,
+                        }
+                    )
+                else:
+                    history.append({"epoch": float(epoch), "train_loss": loss})
+
+                tracker.log_metrics(metrics, step=epoch)
+
+                if validation_dataset.num > 0:
+                    current_loss = metrics["validation_loss"]
+                else:
+                    current_loss = loss
+
+                if current_loss < best_loss:
+                    best_loss = current_loss
+                    best_epoch = epoch
+                    patience_counter = 0
+                    model.save_weights(best_checkpoint)
+                else:
+                    patience_counter += 1
+
+                if patience_counter >= early_stopping_patience:
+                    tracker.log_metrics({"early_stopping_epoch": float(epoch)}, step=epoch)
+                    print(
+                        f"Early stopping at epoch {epoch} after {patience_counter} unimproved checks."
+                    )
+                    break
+
+            if epoch % 5000 == 0:
+                intermediate = checkpoint_dir / f"{run_name}_step_{epoch}.weights.h5"
+                model.save_weights(intermediate)
+
+        if do_lbfgs:
+            lbfgs_batch = train_dataset.sample_data_batch(min(lbfgs_batch_size, batch_size * 4))
+            try:
+                loss_before_lbfgs = best_loss
+                value = _run_lbfgs_refinement(model, lbfgs_batch, max_iterations=lbfgs_iterations)
+                tracker.log_metrics(
+                    {
+                        "lbfgs_loss_before": loss_before_lbfgs,
+                        "lbfgs_loss_after": value,
+                        "lbfgs_improvement": loss_before_lbfgs - value,
+                    },
+                    step=epochs + 1,
+                )
+                model.save_weights(best_checkpoint)
+                best_loss = min(best_loss, value)
+            except RuntimeError as exc:
+                tracker.log_metrics({"lbfgs_error": 1.0}, step=epochs + 1)
+                print(f"L-BFGS refinement skipped: {exc}")
+
+        final_test_loss = None
+        if test_dataset.num > 0:
+            model.load_weights(best_checkpoint)
+            final_test_loss = evaluate_dataset(model, test_dataset, batch_size, test_steps)
+            tracker.log_metrics({"test_loss": final_test_loss}, step=epochs + 1)
+            history.append({"epoch": float(best_epoch), "test_loss": float(final_test_loss)})
+
+        tracker.log_metrics(
+            {"best_epoch": float(best_epoch), "best_loss": best_loss}, step=epochs + 2
+        )
+
+    promoted_path = None
+    if promote:
+        promotion_dir = Path(promotion_dir or DEFAULT_PROMOTION_DIR)
+        promoted_path = promote_best_checkpoint(
+            best_checkpoint, train_dataset.active_param_names, promotion_dir
+        )
+
+    return TrainingResult(
+        run_name=run_name,
+        active_param_names=train_dataset.active_param_names,
+        checkpoint_path=best_checkpoint,
+        promoted_path=promoted_path,
+        best_loss=best_loss,
+        history=history,
+    )
+
+
+def promote_best_checkpoint(
+    checkpoint_path: Path, active_param_names: tuple[str, ...], promotion_dir: Path | str
+) -> Path:
+    promotion_dir = Path(promotion_dir)
+    promotion_dir.mkdir(parents=True, exist_ok=True)
+    destination_name = MODEL_FILENAME_MAP.get(
+        active_param_names,
+        f"model_best_{'_'.join(active_param_names)}.weights.h5",
+    )
+    target = promotion_dir / destination_name
+    shutil.copy2(checkpoint_path, target)
+    return target
+
+
+def _active_params_from_dataset_name(dataset_name: str) -> tuple[str, ...]:
+    if dataset_name == "base" or dataset_name == "":
+        return ("s0", "k")
+
+    tokens = ["s0_CVD", "d0", "r"]
+    active_options: list[str] = []
+    remainder = dataset_name
+    while remainder:
+        matched = False
+        for token in tokens:
+            if remainder.startswith(token):
+                if token == "s0_CVD":
+                    active_options.append("s_CVD")
+                else:
+                    active_options.append(token)
+                remainder = remainder[len(token) :]
+                if remainder.startswith("_"):
+                    remainder = remainder[1:]
+                matched = True
+                break
+        if not matched:
+            raise ValueError(f"Unknown dataset token in name: {remainder}")
+
+    return canonicalize_param_names(["s0", "k", *active_options])
+
+
+def discover_surrogate_pickle_pairs(data_dir: Path | str) -> list[DatasetPair]:
+    data_dir = Path(data_dir)
+    if not data_dir.exists():
+        raise FileNotFoundError(f"Surrogate data directory not found: {data_dir}")
+
+    results_map: dict[str, Path] = {}
+    settings_map: dict[str, Path] = {}
+
+    for file_path in data_dir.glob("*.pkl"):
+        name = file_path.name
+        if DATASET_RESULTS_SUFFIX in name and name.endswith(".pkl"):
+            dataset_name = name.split(DATASET_RESULTS_SUFFIX, 1)[1][:-4]
+            results_map[dataset_name] = file_path
+        elif DATASET_SETTINGS_SUFFIX in name and name.endswith(".pkl"):
+            dataset_name = name.split(DATASET_SETTINGS_SUFFIX, 1)[1][:-4]
+            settings_map[dataset_name] = file_path
+
+    pairs: list[DatasetPair] = []
+    for dataset_name, results_path in results_map.items():
+        settings_path = settings_map.get(dataset_name)
+        if settings_path is None:
+            continue
+        active_param_names = _active_params_from_dataset_name(dataset_name)
+        model_columns = model_columns_for(active_param_names)
+        pairs.append(
+            DatasetPair(
+                name=dataset_name,
+                results_path=results_path,
+                settings_path=settings_path,
+                active_param_names=active_param_names,
+                model_columns=model_columns,
+            )
+        )
+    return pairs
+
+
+def build_default_sweep_configs() -> list[dict[str, Any]]:
+    return [
+        {"batch_size": 1024, "epochs": 10000, "lr": 1e-3},
+        {"batch_size": 1024, "epochs": 15000, "lr": 5e-4},
+        {"batch_size": 2048, "epochs": 12000, "lr": 8e-4},
+    ]
+
+
+def run_surrogate_sweep(
+    data_dir: Path | str,
+    experiment_name: str | None = None,
+    tracking_uri: str | None = None,
+    skip_mlflow: bool = False,
+    run_all: bool = False,
+    checkpoint_root: Path | str | None = None,
+    promotion_dir: Path | str | None = None,
+    validation_fraction: float = 0.1,
+    test_fraction: float = 0.1,
+    early_stopping_patience: int = 500,
+    validation_steps: int = 10,
+    test_steps: int = 20,
+    seed: int | None = None,
+) -> list[TrainingResult]:
+    if tracking_uri is not None:
+        import mlflow
+
+        mlflow.set_tracking_uri(tracking_uri)
+
+    pairs = discover_surrogate_pickle_pairs(data_dir)
+    if not pairs:
+        raise ValueError(f"No surrogate pickle pairs found in {data_dir}")
+
+    if not run_all:
+        raise ValueError("run_surrogate_sweep requires run_all=True to execute sweep runs.")
+
+    checkpoint_root = Path(checkpoint_root or Path.cwd() / "checkpoints")
+    results: list[TrainingResult] = []
+    sweep_configs = build_default_sweep_configs()
+
+    # Set experiment once at the start
+    if not skip_mlflow:
+        import mlflow
+
+        if experiment_name is not None:
+            mlflow.set_experiment(experiment_name)
+
+    for pair in pairs:
+        # Start a parent run for this dataset
+        parent_run_name = pair.name
+        if not skip_mlflow:
+            import mlflow
+
+            if mlflow.active_run():
+                mlflow.end_run()
+            mlflow.start_run(run_name=parent_run_name, nested=False)
+            mlflow.set_tag("mlflow.runName", parent_run_name)
+
+        for config in sweep_configs:
+            child_run_name = f"{pair.name}_{config['batch_size']}_{int(config['lr'] * 1e6)}"
+            print(f"Starting training for {child_run_name}")
+
+            result = train_surrogate(
+                settings_path=pair.settings_path,
+                results_path=pair.results_path,
+                model_columns=pair.model_columns,
+                batch_size=config["batch_size"],
+                epochs=config["epochs"],
+                lr=config["lr"],
+                validation_fraction=validation_fraction,
+                test_fraction=test_fraction,
+                early_stopping_patience=early_stopping_patience,
+                validation_steps=validation_steps,
+                test_steps=test_steps,
+                checkpoint_dir=checkpoint_root / pair.name,
+                checkpoint_prefix=pair.name,
+                experiment_name=None,  # Already set above
+                run_name=child_run_name,
+                skip_mlflow=skip_mlflow,
+                promote=True,
+                promotion_dir=promotion_dir,
+                do_lbfgs=True,
+                seed=seed,
+                nested=True,
+            )
+            results.append(result)
+
+        # End parent run after all configs for this dataset
+        if not skip_mlflow:
+            import mlflow
+
+            if mlflow.active_run():
+                mlflow.end_run()
+
+    return results

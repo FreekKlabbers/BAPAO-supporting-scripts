@@ -2,7 +2,9 @@ import unittest
 
 import numpy as np
 
-from bipad.registry import build_surrogate, register_model_instance
+from bipad.parameters import model_columns_for
+from bipad.registry import MODEL_REGISTRY, build_surrogate, register_model_instance
+from bipad.train import MODEL_FILENAME_MAP
 
 
 class RecordingModel:
@@ -17,6 +19,13 @@ class RecordingModel:
 
 
 class RegistryTests(unittest.TestCase):
+    def test_bundled_registry_entries_match_promoted_weight_files(self):
+        for active_param_names, weight_filename in MODEL_FILENAME_MAP.items():
+            with self.subTest(active_param_names=active_param_names):
+                spec = MODEL_REGISTRY[active_param_names]
+                self.assertEqual(spec.weight_filename, weight_filename)
+                self.assertEqual(spec.model_columns, model_columns_for(active_param_names))
+
     def test_registry_accepts_new_parameter_combinations_without_code_changes(self):
         model = RecordingModel()
         register_model_instance(("s0", "k", "s_CVD"), model)

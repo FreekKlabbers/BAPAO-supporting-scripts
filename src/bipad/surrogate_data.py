@@ -23,9 +23,9 @@ def activation_name(activation_dict: Mapping[str, bool]) -> str:
 
 
 def _log_uniform_sample(low: float, high: float, rng: np.random.Generator) -> float:
-    if low <= 0 or high <= low:
-        raise ValueError("Low must be > 0 and high must be > low.")
-    return float(10 ** rng.uniform(np.log10(low), np.log10(high)))
+    if high <= low:
+        raise ValueError("high must be > low.")
+    return float(10 ** rng.uniform(low, high))
 
 
 def sample_multirange(
@@ -103,12 +103,13 @@ def save_surrogate_results(
     name: str,
     results: list[object],
     settings_list: list[dict[str, float]],
+    str_identifyer: str = "dynamic",
 ) -> tuple[Path, Path]:
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    results_path = output_dir / f"dynamic_results_{name}.pkl"
-    settings_path = output_dir / f"dynamic_settings_{name}.pkl"
+    results_path = output_dir / f"{str_identifyer}_results_{name}.pkl"
+    settings_path = output_dir / f"{str_identifyer}_settings_{name}.pkl"
 
     add_and_dump(results_path, results)
     add_and_dump(settings_path, settings_list)

@@ -19,7 +19,7 @@ os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["NUMEXPR_NUM_THREADS"] = "1"
 
 # set what to generate
-DEFAULT_ACTIVATION = {"r": True, "d0": True, "s0_CVD": True}
+DEFAULT_ACTIVATION = {"r": True, "d0": False, "s0_CVD": False}
 
 DEFAULT_SETTINGS = {
     "s0": 1e-2,
@@ -40,8 +40,6 @@ PLASMA_K_CONFIG = [
     {"range": (-8, -5), "weight": 0.005},
     {"range": (30, 110), "weight": 0.005},
 ]
-
-
 
 def parse_args():
     parser = argparse.ArgumentParser(
@@ -110,7 +108,7 @@ def main():
     start_time = perf_counter()
     dynamic_results = sim.run_transient_parallel(dynamic_settings, num_workers=args.num_workers)
     save_surrogate_results(
-        output_dir, activation_name(activation_dict), dynamic_results, dynamic_settings
+        output_dir, activation_name(activation_dict), dynamic_results, dynamic_settings, str_identifyer="dynamic" # type: ignore
     )
     print(f"Dynamic dataset completed in {perf_counter() - start_time:.2f} seconds.\n")
 
@@ -128,8 +126,8 @@ def main():
     start_time = perf_counter()
     full_results = sim.run_transient_parallel(full_settings, num_workers=args.num_workers)
     save_surrogate_results(
-        output_dir, activation_name(activation_dict), full_results, full_settings
-    )
+        output_dir, activation_name(activation_dict), full_results, full_settings, str_identifyer="full" # type: ignore
+    )   
     print(f"Full dataset completed in {perf_counter() - start_time:.2f} seconds.")
 
 

@@ -352,7 +352,7 @@ register_model_spec(
 )
 register_model_spec(
     ("s0", "k", "d0"),
-    model_columns=("k", "s0", "r", "d0"),
+    model_columns=("k", "s0", "d0"),
     weight_filename="model_final_lbfgs_dnn_desorp.weights.h5",
     description="Bundled desorption surrogate",
 )
@@ -364,26 +364,30 @@ register_model_spec(
 register_model_spec(
     ("s0", "k", "r", "d0"),
     model_columns=("k", "s0", "r", "d0"),
-    weight_filename="model_final_lbfgs_dnn_desorp.weights.h5",
-    description="Plasma with desorption (uses desorption weights)",
+    weight_filename="model_final_lbfgs_dnn_desorp_recomb.weights.h5",
+    description="Bundled plasma+desorption surrogate",
 )
 register_model_spec(
     ("s0", "k", "s_CVD"),
-    model_columns=("k", "s0", "r", "s_CVD"),
-    description="Reserved CVD registry slot. Register weights to activate.",
+    model_columns=("k", "s0", "s_CVD"),
+    weight_filename="model_final_lbfgs_dnn_thermal_cvd.weights.h5",
+    description="Bundled thermal+CVD surrogate",
 )
 register_model_spec(
     ("s0", "k", "r", "s_CVD"),
     model_columns=("k", "s0", "r", "s_CVD"),
-    description="Reserved plasma+CVD registry slot. Register weights to activate.",
+    weight_filename="model_final_lbfgs_dnn_plasma_cvd.weights.h5",
+    description="Bundled plasma+CVD surrogate",
 )
 register_model_spec(
     ("s0", "k", "d0", "s_CVD"),
-    model_columns=("k", "s0", "r", "d0", "s_CVD"),
-    description="Reserved desorption+CVD registry slot. Register weights to activate.",
+    model_columns=("k", "s0", "d0", "s_CVD"),
+    weight_filename="model_final_lbfgs_dnn_desorp_cvd.weights.h5",
+    description="Bundled desorption+CVD surrogate",
 )
 register_model_spec(
     ("s0", "k", "r", "d0", "s_CVD"),
     model_columns=("k", "s0", "r", "d0", "s_CVD"),
-    description="Reserved full registry slot. Register weights to activate.",
+    weight_filename="model_final_lbfgs_dnn_desorp_recomb_cvd.weights.h5",
+    description="Bundled plasma+desorption+CVD surrogate",
 )

@@ -13,3 +13,5 @@ output/
 .vscode/
 data/
 mlruns/
+checkpoints/
+logs/

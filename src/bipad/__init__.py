@@ -46,6 +46,13 @@ from bipad.registry import (
 )
 from bipad.surrogates import SurrogateModel
 from bipad.synthetic import generate_synthetic_paired_profile_case, generate_synthetic_profile_case
+from bipad.train import (
+    SurrogatePickleDataset,
+    discover_surrogate_pickle_pairs,
+    promote_best_checkpoint,
+    run_surrogate_sweep,
+    train_surrogate,
+)
 from bipad.thermal_workflow import (
     DEFAULT_THERMAL_BOUNDS,
     DEFAULT_THERMAL_DESORPTION_BOUNDS,
@@ -101,11 +108,16 @@ __all__ = [
     "run_inference_case",
     "run_mcmc",
     "run_parallel_validation",
+    "run_surrogate_sweep",
     "run_thermal_bic_comparison",
     "sample_log_uniform_parameters",
     "single_profile_observation",
     "summarize_inference_row",
     "summarize_posterior",
+    "SurrogatePickleDataset",
+    "discover_surrogate_pickle_pairs",
+    "promote_best_checkpoint",
+    "train_surrogate",
     "thermal_config",
     "unpack_theta",
 ]
