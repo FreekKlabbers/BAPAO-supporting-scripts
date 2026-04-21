@@ -55,6 +55,17 @@ class DatasetPair:
     model_columns: tuple[str, ...]
 
 
+@dataclass
+class CurriculumGroup:
+    name: str  # e.g. "base"
+    full_settings: Path
+    full_results: Path
+    dynamic_settings: Path
+    dynamic_results: Path
+    active_param_names: tuple[str, ...]
+    model_columns: tuple[str, ...]
+
+
 def normalize_surrogate_result_entry(entry: Any) -> dict[str, Any]:
     """Normalize supported surrogate result formats into a common dict shape."""
     if isinstance(entry, dict):
@@ -337,8 +348,10 @@ def evaluate_dataset(
 
 
 def train_surrogate(
-    settings_path: Path | str,
-    results_path: Path | str,
+    full_settings_path: Path | str,
+    full_results_path: Path | str,
+    dynamic_settings_path: Path | str,
+    dynamic_results_path: Path | str,
     model_columns: Sequence[str],
     *,
     batch_size: int = 1024,
@@ -365,21 +378,35 @@ def train_surrogate(
     seed: int | None = None,
     nested: bool = False,
 ) -> TrainingResult:
-    train_dataset, validation_dataset, test_dataset = SurrogatePickleDataset.split(
-        settings_path,
-        results_path,
+
+    train_fraction = 1.0 - validation_fraction - test_fraction
+    full_train, _, _ = SurrogatePickleDataset.split(
+        full_settings_path,
+        full_results_path,
         model_columns,
-        train_fraction=1.0 - validation_fraction - test_fraction,
+        train_fraction=train_fraction,
         validation_fraction=validation_fraction,
         test_fraction=test_fraction,
         seed=seed,
     )
-    model = build_model_for_columns(train_dataset.model_columns)
+
+    # We use the dynamic dataset for validation and testing, as that is the true target domain
+    dynamic_train, dynamic_val, dynamic_test = SurrogatePickleDataset.split(
+        dynamic_settings_path,
+        dynamic_results_path,
+        model_columns,
+        train_fraction=train_fraction,
+        validation_fraction=validation_fraction,
+        test_fraction=test_fraction,
+        seed=seed,
+    )
+
+    model = build_model_for_columns(dynamic_train.model_columns)
 
     checkpoint_dir = Path(checkpoint_dir or Path.cwd() / "checkpoints")
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     checkpoint_prefix = checkpoint_prefix or "surrogate"
-    run_name = run_name or f"{checkpoint_prefix}_{'_'.join(train_dataset.active_param_names)}"
+    run_name = run_name or f"{checkpoint_prefix}_{'_'.join(dynamic_train.active_param_names)}"
 
     tracker = _make_tracker(experiment_name, run_name, tags, skip_mlflow, nested=nested)
     history: list[dict[str, float]] = []
@@ -408,9 +435,9 @@ def train_surrogate(
     with tracker:
         tracker.log_params(
             {
-                "settings_path": str(settings_path),
-                "results_path": str(results_path),
-                "model_columns": ",".join(train_dataset.model_columns),
+                "settings_path": str(dynamic_settings_path),
+                "results_path": str(dynamic_results_path),
+                "model_columns": ",".join(dynamic_train.model_columns),
                 "batch_size": batch_size,
                 "epochs": epochs,
                 "lr": lr,
@@ -425,14 +452,19 @@ def train_surrogate(
         )
 
         for epoch in range(1, epochs + 1):
-            batch = train_dataset.sample_data_batch(batch_size)
+            epoch_frac = min(1.0, 1 - (float(epoch) / float(epochs)))
+
+            # Starts at 1 (100% dynamic dataset), grows to 0.5 (50/50 mix)
+            dynamic_frac = min(0.5, epoch_frac)
+
+            batch = mix_loaders(dynamic_train, full_train, batch_size, dynamic_frac)
             loss = float(train_step(batch).numpy())
 
             if epoch % log_interval == 0 or epoch == 1 or epoch == epochs:
                 metrics = {"train_loss": loss}
-                if validation_dataset.num > 0:
+                if dynamic_val.num > 0:
                     validation_loss = evaluate_dataset(
-                        model, validation_dataset, batch_size, validation_steps
+                        model, dynamic_val, batch_size, validation_steps
                     )
                     metrics["validation_loss"] = validation_loss
                     history.append(
@@ -447,7 +479,7 @@ def train_surrogate(
 
                 tracker.log_metrics(metrics, step=epoch)
 
-                if validation_dataset.num > 0:
+                if dynamic_val.num > 0:
                     current_loss = metrics["validation_loss"]
                 else:
                     current_loss = loss
@@ -472,10 +504,16 @@ def train_surrogate(
                 model.save_weights(intermediate)
 
         if do_lbfgs:
-            lbfgs_batch = train_dataset.sample_data_batch(min(lbfgs_batch_size, batch_size * 4))
+            final_dynamic_frac = 0.5
+
+            lbfgs_bs = min(lbfgs_batch_size, batch_size * 4)
+
+            lbfgs_batch = mix_loaders(dynamic_train, full_train, lbfgs_bs, final_dynamic_frac)
+
             try:
                 loss_before_lbfgs = best_loss
                 value = _run_lbfgs_refinement(model, lbfgs_batch, max_iterations=lbfgs_iterations)
+
                 tracker.log_metrics(
                     {
                         "lbfgs_loss_before": loss_before_lbfgs,
@@ -491,9 +529,9 @@ def train_surrogate(
                 print(f"L-BFGS refinement skipped: {exc}")
 
         final_test_loss = None
-        if test_dataset.num > 0:
+        if dynamic_test.num > 0:
             model.load_weights(best_checkpoint)
-            final_test_loss = evaluate_dataset(model, test_dataset, batch_size, test_steps)
+            final_test_loss = evaluate_dataset(model, dynamic_test, batch_size, test_steps)
             tracker.log_metrics({"test_loss": final_test_loss}, step=epochs + 1)
             history.append({"epoch": float(best_epoch), "test_loss": float(final_test_loss)})
 
@@ -505,12 +543,12 @@ def train_surrogate(
     if promote:
         promotion_dir = Path(promotion_dir or DEFAULT_PROMOTION_DIR)
         promoted_path = promote_best_checkpoint(
-            best_checkpoint, train_dataset.active_param_names, promotion_dir
+            best_checkpoint, dynamic_train.active_param_names, promotion_dir
         )
 
     return TrainingResult(
         run_name=run_name,
-        active_param_names=train_dataset.active_param_names,
+        active_param_names=dynamic_train.active_param_names,
         checkpoint_path=best_checkpoint,
         promoted_path=promoted_path,
         best_loss=best_loss,
@@ -594,12 +632,82 @@ def discover_surrogate_pickle_pairs(data_dir: Path | str) -> list[DatasetPair]:
     return pairs
 
 
+def discover_curriculum_groups(data_dir: Path | str) -> list[CurriculumGroup]:
+    data_dir = Path(data_dir)
+    groups = {}
+
+    for file_path in data_dir.glob("*.pkl"):
+        name = file_path.name
+
+        # Determine prefix and configuration name
+        if name.startswith("full_results_"):
+            config = name.split("full_results_", 1)[1][:-4]
+            groups.setdefault(config, {})["full_results"] = file_path
+        elif name.startswith("full_settings_"):
+            config = name.split("full_settings_", 1)[1][:-4]
+            groups.setdefault(config, {})["full_settings"] = file_path
+        elif name.startswith("dynamic_results_"):
+            config = name.split("dynamic_results_", 1)[1][:-4]
+            groups.setdefault(config, {})["dynamic_results"] = file_path
+        elif name.startswith("dynamic_settings_"):
+            config = name.split("dynamic_settings_", 1)[1][:-4]
+            groups.setdefault(config, {})["dynamic_settings"] = file_path
+
+    curriculum_groups = []
+    for config_name, paths in groups.items():
+        # Only yield groups that have all 4 required files
+        if len(paths) == 4:
+            active_param_names = _active_params_from_dataset_name(config_name)
+            model_columns = model_columns_for(active_param_names)
+            curriculum_groups.append(
+                CurriculumGroup(
+                    name=config_name,
+                    full_settings=paths["full_settings"],
+                    full_results=paths["full_results"],
+                    dynamic_settings=paths["dynamic_settings"],
+                    dynamic_results=paths["dynamic_results"],
+                    active_param_names=active_param_names,
+                    model_columns=model_columns,
+                )
+            )
+
+    return curriculum_groups
+
+
 def build_default_sweep_configs() -> list[dict[str, Any]]:
     return [
-        {"batch_size": 1024, "epochs": 10000, "lr": 1e-3},
-        {"batch_size": 1024, "epochs": 15000, "lr": 5e-4},
-        {"batch_size": 2048, "epochs": 12000, "lr": 8e-4},
+        {"batch_size": 2048, "epochs": 10000, "lr": 1e-3},
+        # {"batch_size": 1024, "epochs": 15000, "lr": 5e-4},
+        # {"batch_size": 2048, "epochs": 12000, "lr": 8e-4},
     ]
+
+
+def mix_loaders(
+    loader_dynamic, loader_full, batch_size: int, dynamic_frac: float
+) -> list[tf.Tensor]:
+    """
+    Mixes data batches.
+    dynamic_frac = 1.0 -> 100% dynamic (informative)
+    dynamic_frac = 0.5 -> 50/50 mix
+    """
+    batch_dynamic = int(batch_size * dynamic_frac)
+    batch_full = batch_size - batch_dynamic
+
+    batches_to_mix = []
+    if batch_dynamic > 0:
+        batches_to_mix.append(loader_dynamic.sample_data_batch(batch_dynamic))
+    if batch_full > 0:
+        batches_to_mix.append(loader_full.sample_data_batch(batch_full))
+
+    if len(batches_to_mix) == 1:
+        d_batch = batches_to_mix[0]
+    else:
+        d_batch = [tf.concat([t1, t2], axis=0) for t1, t2 in zip(*batches_to_mix)]
+
+    # Shuffle to ensure the model doesn't see dynamic then full in blocks
+    bs = tf.shape(d_batch[0])[0]
+    perm = tf.random.shuffle(tf.range(bs))
+    return [tf.gather(t, perm) for t in d_batch]
 
 
 def run_surrogate_sweep(
@@ -622,10 +730,6 @@ def run_surrogate_sweep(
 
         mlflow.set_tracking_uri(tracking_uri)
 
-    pairs = discover_surrogate_pickle_pairs(data_dir)
-    if not pairs:
-        raise ValueError(f"No surrogate pickle pairs found in {data_dir}")
-
     if not run_all:
         raise ValueError("run_surrogate_sweep requires run_all=True to execute sweep runs.")
 
@@ -640,51 +744,59 @@ def run_surrogate_sweep(
         if experiment_name is not None:
             mlflow.set_experiment(experiment_name)
 
-    for pair in pairs:
-        # Start a parent run for this dataset
-        parent_run_name = pair.name
-        if not skip_mlflow:
-            import mlflow
+    groups = discover_curriculum_groups(data_dir)
+    results = []
+    sweep_configs = build_default_sweep_configs()
 
-            if mlflow.active_run():
-                mlflow.end_run()
-            mlflow.start_run(run_name=parent_run_name, nested=False)
-            mlflow.set_tag("mlflow.runName", parent_run_name)
-
+    for group in groups:
         for config in sweep_configs:
-            child_run_name = f"{pair.name}_{config['batch_size']}_{int(config['lr'] * 1e6)}"
-            print(f"Starting training for {child_run_name}")
+            run_name = f"{group.name}_mixed_{config['batch_size']}_{int(config['lr'] * 1e6)}"
+            print(f"Starting mixed curriculum training for {run_name}")
 
-            result = train_surrogate(
-                settings_path=pair.settings_path,
-                results_path=pair.results_path,
-                model_columns=pair.model_columns,
-                batch_size=config["batch_size"],
-                epochs=config["epochs"],
-                lr=config["lr"],
-                validation_fraction=validation_fraction,
-                test_fraction=test_fraction,
-                early_stopping_patience=early_stopping_patience,
-                validation_steps=validation_steps,
-                test_steps=test_steps,
-                checkpoint_dir=checkpoint_root / pair.name,
-                checkpoint_prefix=pair.name,
-                experiment_name=None,  # Already set above
-                run_name=child_run_name,
-                skip_mlflow=skip_mlflow,
-                promote=True,
-                promotion_dir=promotion_dir,
-                do_lbfgs=True,
-                seed=seed,
-                nested=True,
-            )
-            results.append(result)
+            if not skip_mlflow:
+                import mlflow
 
-        # End parent run after all configs for this dataset
-        if not skip_mlflow:
-            import mlflow
+                if mlflow.active_run():
+                    mlflow.end_run()
+                mlflow.start_run(run_name=group.name, nested=False)
+                mlflow.set_tag("mlflow.runName", group.name)
 
-            if mlflow.active_run():
-                mlflow.end_run()
+            for config in sweep_configs:
+                child_run_name = f"{group.name}_{config['batch_size']}_{int(config['lr'] * 1e6)}"
+                print(f"Starting training for {child_run_name}")
+
+                result = train_surrogate(
+                    full_settings_path=group.full_settings,
+                    full_results_path=group.full_results,
+                    dynamic_settings_path=group.dynamic_settings,
+                    dynamic_results_path=group.dynamic_results,
+                    model_columns=group.model_columns,
+                    batch_size=config["batch_size"],
+                    epochs=config["epochs"],
+                    lr=config["lr"],
+                    validation_fraction=validation_fraction,
+                    test_fraction=test_fraction,
+                    early_stopping_patience=early_stopping_patience,
+                    validation_steps=validation_steps,
+                    test_steps=test_steps,
+                    checkpoint_dir=checkpoint_root / group.name,
+                    checkpoint_prefix=group.name,
+                    experiment_name=None,  # Already set above
+                    run_name=child_run_name,
+                    skip_mlflow=skip_mlflow,
+                    promote=True,
+                    promotion_dir=promotion_dir,
+                    do_lbfgs=True,
+                    seed=seed,
+                    nested=True,
+                )
+                results.append(result)
+
+            # End parent run after all configs for this dataset
+            if not skip_mlflow:
+                import mlflow
+
+                if mlflow.active_run():
+                    mlflow.end_run()
 
     return results

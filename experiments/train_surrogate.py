@@ -6,6 +6,7 @@ from bipad.train import (
     discover_surrogate_pickle_pairs,
     run_surrogate_sweep,
     train_surrogate,
+    discover_curriculum_groups
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -221,17 +222,15 @@ def main() -> None:
 
     active_dataset_name = settings_path.stem.split("_settings_")[-1]
     print(f"Training single model for dataset '{active_dataset_name}'")
-    pair = discover_surrogate_pickle_pairs(data_dir)
-    selected = [
-        p for p in pair if p.settings_path == settings_path and p.results_path == results_path
-    ]
-    if not selected:
-        raise ValueError("Could not resolve model_columns from provided dataset paths.")
+    groups = discover_curriculum_groups(data_dir)
+    group = groups[0] # returns a list with 1 item.
 
     result = train_surrogate(
-        settings_path=settings_path,
-        results_path=results_path,
-        model_columns=selected[0].model_columns,
+        full_settings_path=group.full_settings,
+        full_results_path=group.full_results,
+        dynamic_settings_path=group.dynamic_settings,
+        dynamic_results_path=group.dynamic_results,
+        model_columns=group.model_columns,
         batch_size=args.batch_size,
         epochs=args.epochs,
         lr=args.lr,
