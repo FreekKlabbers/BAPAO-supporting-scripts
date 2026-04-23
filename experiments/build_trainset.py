@@ -3,6 +3,8 @@ import os
 from pathlib import Path
 from time import perf_counter
 
+os.environ["TF_ENABLE_ONEDNN_OPTS"] = "0"
+
 import numpy as np
 
 from bipad import DoseBasedContinuumUnified
@@ -18,8 +20,8 @@ os.environ["MKL_NUM_THREADS"] = "1"
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["NUMEXPR_NUM_THREADS"] = "1"
 
-# set what to generate
-DEFAULT_ACTIVATION = {"r": True, "d0": False, "s0_CVD": False}
+# Should be set to False
+DEFAULT_ACTIVATION = {"r": False, "d0": False, "s0_CVD": False}
 
 DEFAULT_SETTINGS = {
     "s0": 1e-2,
@@ -41,9 +43,21 @@ PLASMA_K_CONFIG = [
     {"range": (30, 110), "weight": 0.005},
 ]
 
+
 def parse_args():
     parser = argparse.ArgumentParser(
         description="Generate surrogate training datasets for dose-based continuum simulations."
+    )
+
+    parser.add_argument(
+        "--activation",
+        nargs="+",
+        choices=[*list(DEFAULT_ACTIVATION.keys()), ""],
+        default=list(""),
+        help=(
+            "List of activated parameters to include in the dataset. "
+            "Choose from 'r', 'd0', and 's0_CVD'. By default, all are activated."
+        ),
     )
     parser.add_argument(
         "--data-dir",
@@ -72,18 +86,25 @@ def parse_args():
 
 
 def make_dynamic_k_sampler(rng: np.random.Generator, settings: dict[str, float]) -> float:
-    return float((settings["r"] / settings["s0"]) * 10 ** rng.uniform(-2, 2))
+    return float((settings["r"] / settings["s0"]) * 10 ** rng.uniform(-1, 1))
+
+
+def make_dynamic_k_cvd_sampler(rng: np.random.Generator, settings: dict[str, float]) -> float:
+    return 8 * 1e-7 / settings["s0_CVD"] * 10 ** rng.uniform(1e-1, 1e0)
 
 
 def main():
     args = parse_args()
 
+    # if param named in arguments, set to True in activation dict
+    activation_dict = DEFAULT_ACTIVATION.copy()
+    for param in args.activation:
+        activation_dict[param] = True
+
     output_dir = Path(args.data_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     rng = np.random.default_rng(args.seed)
-
-    activation_dict = DEFAULT_ACTIVATION.copy()
 
     sim = DoseBasedContinuumUnified(
         sticking_prob=DEFAULT_SETTINGS["s0"],
@@ -94,6 +115,14 @@ def main():
         AR=args.AR,
     )
 
+    # custom samplers for the dynamic dataset to make sure values
+    # remain in a decent regime
+    if activation_dict["s0_CVD"] and activation_dict["r"]:
+        sampler = make_dynamic_k_cvd_sampler
+    else:
+        sampler = make_dynamic_k_sampler
+
+    print(activation_dict)
     print("Generating dynamic surrogate dataset...")
     dynamic_settings = generate_surrogate_settings(
         base_settings=DEFAULT_SETTINGS,
@@ -101,14 +130,18 @@ def main():
         num_datapoints=args.num_datapoints,
         ar=args.AR,
         inactive_r_k_sampler=lambda rng: float(1.0 / 8.0 * 10 ** rng.uniform(-1, 1)),
-        active_r_k_sampler=make_dynamic_k_sampler,
+        active_r_k_sampler=sampler,
         rng=rng,
     )
 
     start_time = perf_counter()
     dynamic_results = sim.run_transient_parallel(dynamic_settings, num_workers=args.num_workers)
     save_surrogate_results(
-        output_dir, activation_name(activation_dict), dynamic_results, dynamic_settings, str_identifyer="dynamic" # type: ignore
+        output_dir,
+        activation_name(activation_dict),
+        dynamic_results,
+        dynamic_settings,
+        str_identifyer="dynamic",  # type: ignore
     )
     print(f"Dynamic dataset completed in {perf_counter() - start_time:.2f} seconds.\n")
 
@@ -126,8 +159,12 @@ def main():
     start_time = perf_counter()
     full_results = sim.run_transient_parallel(full_settings, num_workers=args.num_workers)
     save_surrogate_results(
-        output_dir, activation_name(activation_dict), full_results, full_settings, str_identifyer="full" # type: ignore
-    )   
+        output_dir,
+        activation_name(activation_dict),
+        full_results,
+        full_settings,
+        str_identifyer="full",  # type: ignore
+    )
     print(f"Full dataset completed in {perf_counter() - start_time:.2f} seconds.")
 
 

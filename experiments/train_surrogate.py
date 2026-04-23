@@ -2,11 +2,13 @@ import argparse
 import json
 from pathlib import Path
 
+import matplotlib.pyplot as plt
+
 from bipad.train import (
-    discover_surrogate_pickle_pairs,
+    discover_curriculum_groups,
     run_surrogate_sweep,
     train_surrogate,
-    discover_curriculum_groups
+    plot_surrogate_scan
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -147,16 +149,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--do-lbfgs",
         action="store_true",
+        default=True,
         help="Run optional L-BFGS refinement if tensorflow_probability is installed.",
     )
     return parser.parse_args()
 
 
 def _find_single_pair(data_dir: Path, dataset_name: str) -> tuple[Path, Path]:
-    pairs = discover_surrogate_pickle_pairs(data_dir)
-    for pair in pairs:
+    groups = discover_curriculum_groups(data_dir)
+    for pair in groups:
         if pair.name == dataset_name:
-            return pair.settings_path, pair.results_path
+            return pair.dynamic_settings, pair.dynamic_results
     raise ValueError(f"No dataset found for name '{dataset_name}' in {data_dir}")
 
 
@@ -223,7 +226,12 @@ def main() -> None:
     active_dataset_name = settings_path.stem.split("_settings_")[-1]
     print(f"Training single model for dataset '{active_dataset_name}'")
     groups = discover_curriculum_groups(data_dir)
-    group = groups[0] # returns a list with 1 item.
+
+    for group in groups:
+        if group.name == active_dataset_name:
+            #explicit assignment
+            group = group  # type: ignore[assignment]
+            break
 
     result = train_surrogate(
         full_settings_path=group.full_settings,
@@ -246,11 +254,19 @@ def main() -> None:
         experiment_name=args.experiment_name,
         run_name=active_dataset_name,
         skip_mlflow=args.skip_mlflow,
-        promote=not args.no_promote,
+        promote=True,
         promotion_dir=promotion_dir,
         do_lbfgs=args.do_lbfgs,
         seed=args.seed,
     )
+
+    fig, mean_mse = plot_surrogate_scan(group.name)
+    mlflow.log_figure(fig, f"{active_dataset_name}_scan.png")
+    mlflow.log_metric(f"{active_dataset_name}_mean_mse", mean_mse)
+
+    plt.close(fig)
+
+
     print(f"Finished training run {result.run_name}: best loss={result.best_loss:.3e}")
 
 

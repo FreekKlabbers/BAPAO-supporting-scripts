@@ -46,13 +46,6 @@ from bipad.registry import (
 )
 from bipad.surrogates import SurrogateModel
 from bipad.synthetic import generate_synthetic_paired_profile_case, generate_synthetic_profile_case
-from bipad.train import (
-    SurrogatePickleDataset,
-    discover_surrogate_pickle_pairs,
-    promote_best_checkpoint,
-    run_surrogate_sweep,
-    train_surrogate,
-)
 from bipad.thermal_workflow import (
     DEFAULT_THERMAL_BOUNDS,
     DEFAULT_THERMAL_DESORPTION_BOUNDS,
@@ -63,6 +56,12 @@ from bipad.thermal_workflow import (
     summarize_posterior,
 )
 from bipad.tracking import MLflowTracker, NullTracker
+from bipad.train import (
+    SurrogatePickleDataset,
+    promote_best_checkpoint,
+    run_surrogate_sweep,
+    train_surrogate,
+)
 
 __all__ = [
     "DEFAULT_THERMAL_BOUNDS",
@@ -76,6 +75,7 @@ __all__ = [
     "PhysicsModel",
     "ProfileObservation",
     "SurrogateModel",
+    "SurrogatePickleDataset",
     "__version__",
     "available_models",
     "build_surrogate",
@@ -102,6 +102,7 @@ __all__ = [
     "plot_profile_fit",
     "plot_profile_observations",
     "plot_truth_vs_estimate",
+    "promote_best_checkpoint",
     "register_model_instance",
     "register_model_spec",
     "resolve_parameter_batch",
@@ -114,10 +115,7 @@ __all__ = [
     "single_profile_observation",
     "summarize_inference_row",
     "summarize_posterior",
-    "SurrogatePickleDataset",
-    "discover_surrogate_pickle_pairs",
-    "promote_best_checkpoint",
-    "train_surrogate",
     "thermal_config",
+    "train_surrogate",
     "unpack_theta",
 ]

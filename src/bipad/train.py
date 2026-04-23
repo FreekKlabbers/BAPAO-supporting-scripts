@@ -3,18 +3,24 @@ from __future__ import annotations
 import math
 import pickle
 import shutil
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import matplotlib.pyplot as plt
 import numpy as np
 import tensorflow as tf
 from tensorflow import keras
 
 from bipad.architectures import build_parameterized_dnn
 from bipad.parameters import canonicalize_param_names, model_columns_for
+from bipad.registry import build_surrogate
 from bipad.tracking import MLflowTracker, NullTracker
+
+# Standard result entry format: dict with keys dose, xi, theta, n
+# All results must be stored as lists of dicts, never tuples or mixed formats
 
 MODEL_FILENAME_MAP: dict[tuple[str, ...], str] = {
     ("s0", "k"): "model_final_lbfgs_dnn_thermal.weights.h5",
@@ -31,9 +37,27 @@ DATASET_PARAMETER_MAP = {
     "s_CVD": "s0_CVD",
 }
 
+AVAILABLE_DATASET_NAMES = (
+    "base",
+    "d0",
+    "r",
+    "r_d0",
+    "s0_CVD",
+    "d0_s0_CVD",
+    "r_s0_CVD",
+    "r_d0_s0_CVD",
+)
+
+
 DEFAULT_PROMOTION_DIR = Path(__file__).resolve().parent / "models"
 DATASET_RESULTS_SUFFIX = "_results_"
 DATASET_SETTINGS_SUFFIX = "_settings_"
+
+# for default data directory and to resolve dataset paths
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SRC_ROOT = REPO_ROOT / "src"
+if str(SRC_ROOT) not in sys.path:
+    sys.path.insert(0, str(SRC_ROOT))
 
 
 @dataclass
@@ -64,54 +88,6 @@ class CurriculumGroup:
     dynamic_results: Path
     active_param_names: tuple[str, ...]
     model_columns: tuple[str, ...]
-
-
-def normalize_surrogate_result_entry(entry: Any) -> dict[str, Any]:
-    """Normalize supported surrogate result formats into a common dict shape."""
-    if isinstance(entry, dict):
-        return entry
-
-    if isinstance(entry, (list, tuple)):
-        if len(entry) != 2:
-            raise ValueError(f"Unexpected entry length: {len(entry)} for type {type(entry)}")
-
-        metadata, payload = entry
-        if isinstance(payload, dict):
-            return payload
-
-        if isinstance(payload, (list, tuple)) and len(payload) == 2:
-            first, second = payload
-
-            # Current dataset-builder format from run_transient_parallel:
-            # (job_settings, (xi, theta_total))
-            if isinstance(metadata, dict):
-                xi = np.asarray(first, dtype=float).reshape(-1)
-                theta = np.asarray(second, dtype=float).reshape(1, -1)
-                dose = np.asarray([float(metadata.get("k", 1e-5))], dtype=float)
-                return {
-                    "dose": dose,
-                    "xi": xi,
-                    "theta": theta,
-                    # The current training loss only uses theta, but keep a
-                    # placeholder array so the batch structure stays stable.
-                    "n": np.zeros_like(theta),
-                }
-
-            # Legacy fallback for older tuple-based pickles.
-            theta = np.asarray(first, dtype=float)
-            n = np.asarray(second, dtype=float)
-            dose = np.array([1e-5], dtype=float)
-            xi = np.linspace(0.1, 0.9, len(theta), dtype=float)
-            return {
-                "dose": dose,
-                "xi": xi,
-                "theta": theta.reshape(1, -1),
-                "n": n.reshape(1, -1),
-            }
-
-        return {"theta": payload}
-
-    raise ValueError(f"Unexpected result entry type: {type(entry)}")
 
 
 class SurrogatePickleDataset:
@@ -145,12 +121,9 @@ class SurrogatePickleDataset:
     def _load_pickle(path: Path) -> list[Any]:
         with open(path, "rb") as handle:
             data = pickle.load(handle)
-        if isinstance(data, list):
-            return data
-        return [data]
-
-    def _normalise_result(self, entry: Any) -> dict[str, Any]:
-        return normalize_surrogate_result_entry(entry)
+        if not isinstance(data, list):
+            raise ValueError(f"Pickle file must contain a list, got {type(data).__name__}")
+        return data
 
     def _settings_key(self, column_name: str) -> str:
         return DATASET_PARAMETER_MAP.get(column_name, column_name)
@@ -167,6 +140,14 @@ class SurrogatePickleDataset:
         test_fraction: float = 0.1,
         seed: int | None = None,
     ) -> tuple[SurrogatePickleDataset, SurrogatePickleDataset, SurrogatePickleDataset]:
+        """
+        Split the dataset into train, validation, and test sets.
+
+        Returns three SurrogatePickleDataset instances with the specified splits.
+        The splits are determined by shuffling the dataset indices with the given seed and then
+        partitioning according to the specified fractions.
+        """
+
         total = cls(settings_path, results_path, model_columns, seed=seed)
         if train_fraction < 0 or validation_fraction < 0 or test_fraction < 0:
             raise ValueError("Split fractions must be non-negative.")
@@ -205,25 +186,29 @@ class SurrogatePickleDataset:
         )
 
     def sample_data_batch(self, batch_size: int) -> list[tf.Tensor]:
+        """
+        Randomlly sample the data to create a batch of the given size.
+        Returns a list of tensors corresponding to the model columns.
+        """
         xi_batch = []
         k_log_batch = []
         param_batches = {name: [] for name in self.model_columns if name != "k"}
         theta_batch = []
-        n_batch = []
 
         for _ in range(batch_size):
             idx = int(self._rng.choice(self.indices))
             setting = self.settings[idx]
-            result = self._normalise_result(self.results[idx])
+            result = self.results[idx]
 
-            d_idx = int(self._rng.integers(len(result["dose"])))
-            s_idx = int(self._rng.integers(len(result["xi"])))
-            dose = float(result["dose"][d_idx])
+            dose = result[0]["k"]
+            xis = result[1]["xi"]
+            theta = result[1]["theta"]
 
-            xi_batch.append([float(result["xi"][s_idx])])
+            s_idx = int(self._rng.integers(len(xis)))
+
+            xi_batch.append([float(xis[s_idx])])
             k_log_batch.append([math.log10(max(dose, 1e-7))])
-            theta_batch.append([float(result["theta"][d_idx][s_idx])])
-            n_batch.append([float(result["n"][d_idx][s_idx])])
+            theta_batch.append([float(theta[s_idx])])
 
             for name in param_batches:
                 param_name = self._settings_key(name)
@@ -239,9 +224,7 @@ class SurrogatePickleDataset:
                 continue
             batch_tensors.append(tf.constant(param_batches[name], tf.float32))
 
-        batch_tensors.extend(
-            [tf.constant(theta_batch, tf.float32), tf.constant(n_batch, tf.float32)]
-        )
+        batch_tensors.extend([tf.constant(theta_batch, tf.float32)])
         return batch_tensors
 
 
@@ -270,21 +253,21 @@ def _build_input_batch(data_batch: list[tf.Tensor]) -> tf.Tensor:
     return tf.concat(inputs, axis=1)
 
 
-def get_data_loss(
-    model: keras.Model,
-    data_batch: list[tf.Tensor],
-    weight_decay: float = 0.0,
-    training: bool = False,
-) -> tf.Tensor:
-    inputs = _build_input_batch(data_batch)
-    out = model(inputs, training=training)
-    theta_pred = tf.sigmoid(out[:, 0:1])
+def get_data_loss(model, batch, training=True, weight_decay=0.0):
+    xi, k_log, *rest = batch
+    *params, theta = rest
 
-    theta_true = data_batch[-2]
-    loss = tf.reduce_mean((theta_pred - theta_true) ** 2)
-    if weight_decay > 0.0:
-        reg = tf.add_n([tf.nn.l2_loss(v) for v in model.trainable_variables])
-        loss = loss + weight_decay * reg
+    # build inputs (exclude theta!)
+    inputs = tf.concat([xi, k_log, *params], axis=1)
+    targets = theta
+
+    preds = model(inputs, training=training)
+
+    loss = tf.reduce_mean(tf.square(preds - targets))
+
+    if weight_decay > 0:
+        loss += weight_decay * tf.add_n([tf.nn.l2_loss(v) for v in model.trainable_variables])
+
     return loss
 
 
@@ -452,13 +435,26 @@ def train_surrogate(
         )
 
         for epoch in range(1, epochs + 1):
-            epoch_frac = min(1.0, 1 - (float(epoch) / float(epochs)))
+            epoch_frac = 1 - (float(epoch) / float(epochs))
 
             # Starts at 1 (100% dynamic dataset), grows to 0.5 (50/50 mix)
-            dynamic_frac = min(0.5, epoch_frac)
+            dynamic_frac = max(0.5, epoch_frac)
 
             batch = mix_loaders(dynamic_train, full_train, batch_size, dynamic_frac)
             loss = float(train_step(batch).numpy())
+
+            # periodic progress print
+            if epoch % 1000 == 0 or epoch == 1 or epoch == epochs:
+                if dynamic_val.num > 0:
+                    validation_loss = evaluate_dataset(
+                        model, dynamic_val, batch_size, validation_steps
+                    )
+                else:
+                    validation_loss = float("nan")
+
+                print(
+                    f"Epoch {epoch}/{epochs} - Train Loss: {loss:.6f} - Validation Loss: {validation_loss:.6f} - Dynamic Fraction: {dynamic_frac:.2f}"
+                )
 
             if epoch % log_interval == 0 or epoch == 1 or epoch == epochs:
                 metrics = {"train_loss": loss}
@@ -504,6 +500,7 @@ def train_surrogate(
                 model.save_weights(intermediate)
 
         if do_lbfgs:
+            print("Starting L-BFGS refinement...")
             final_dynamic_frac = 0.5
 
             lbfgs_bs = min(lbfgs_batch_size, batch_size * 4)
@@ -513,7 +510,9 @@ def train_surrogate(
             try:
                 loss_before_lbfgs = best_loss
                 value = _run_lbfgs_refinement(model, lbfgs_batch, max_iterations=lbfgs_iterations)
-
+                print(
+                    f"L-BFGS refinement completed. Loss before: {loss_before_lbfgs:.6f}, Loss after: {value:.6f}"
+                )
                 tracker.log_metrics(
                     {
                         "lbfgs_loss_before": loss_before_lbfgs,
@@ -561,6 +560,7 @@ def promote_best_checkpoint(
 ) -> Path:
     promotion_dir = Path(promotion_dir)
     promotion_dir.mkdir(parents=True, exist_ok=True)
+    print(active_param_names)
     destination_name = MODEL_FILENAME_MAP.get(
         active_param_names,
         f"model_best_{'_'.join(active_param_names)}.weights.h5",
@@ -594,42 +594,6 @@ def _active_params_from_dataset_name(dataset_name: str) -> tuple[str, ...]:
             raise ValueError(f"Unknown dataset token in name: {remainder}")
 
     return canonicalize_param_names(["s0", "k", *active_options])
-
-
-def discover_surrogate_pickle_pairs(data_dir: Path | str) -> list[DatasetPair]:
-    data_dir = Path(data_dir)
-    if not data_dir.exists():
-        raise FileNotFoundError(f"Surrogate data directory not found: {data_dir}")
-
-    results_map: dict[str, Path] = {}
-    settings_map: dict[str, Path] = {}
-
-    for file_path in data_dir.glob("*.pkl"):
-        name = file_path.name
-        if DATASET_RESULTS_SUFFIX in name and name.endswith(".pkl"):
-            dataset_name = name.split(DATASET_RESULTS_SUFFIX, 1)[1][:-4]
-            results_map[dataset_name] = file_path
-        elif DATASET_SETTINGS_SUFFIX in name and name.endswith(".pkl"):
-            dataset_name = name.split(DATASET_SETTINGS_SUFFIX, 1)[1][:-4]
-            settings_map[dataset_name] = file_path
-
-    pairs: list[DatasetPair] = []
-    for dataset_name, results_path in results_map.items():
-        settings_path = settings_map.get(dataset_name)
-        if settings_path is None:
-            continue
-        active_param_names = _active_params_from_dataset_name(dataset_name)
-        model_columns = model_columns_for(active_param_names)
-        pairs.append(
-            DatasetPair(
-                name=dataset_name,
-                results_path=results_path,
-                settings_path=settings_path,
-                active_param_names=active_param_names,
-                model_columns=model_columns,
-            )
-        )
-    return pairs
 
 
 def discover_curriculum_groups(data_dir: Path | str) -> list[CurriculumGroup]:
@@ -703,6 +667,9 @@ def mix_loaders(
         d_batch = batches_to_mix[0]
     else:
         d_batch = [tf.concat([t1, t2], axis=0) for t1, t2 in zip(*batches_to_mix)]
+
+    for i, t in enumerate(d_batch):
+        tf.debugging.assert_positive(tf.shape(t)[0], message=f"Tensor {i} is empty")
 
     # Shuffle to ensure the model doesn't see dynamic then full in blocks
     bs = tf.shape(d_batch[0])[0]
@@ -792,6 +759,13 @@ def run_surrogate_sweep(
                 )
                 results.append(result)
 
+                fig, mean_mse = plot_surrogate_scan(group.name)
+                if not skip_mlflow:
+                    mlflow.log_figure(fig, f"{child_run_name}_scan.png")
+                    mlflow.log_metric(f"{child_run_name}_mean_mse", mean_mse)
+
+                plt.close(fig)
+
             # End parent run after all configs for this dataset
             if not skip_mlflow:
                 import mlflow
@@ -800,3 +774,164 @@ def run_surrogate_sweep(
                     mlflow.end_run()
 
     return results
+
+
+def _settings_key(param_name: str) -> str:
+    return DATASET_PARAMETER_MAP.get(param_name, param_name)
+
+
+def _resolve_dataset_paths(
+    data_dir: Path, dataset_kind: str, dataset_name: str
+) -> tuple[Path, Path]:
+    settings_path = data_dir / f"{dataset_kind}_settings_{dataset_name}.pkl"
+    results_path = data_dir / f"{dataset_kind}_results_{dataset_name}.pkl"
+    if not settings_path.exists():
+        raise FileNotFoundError(f"Settings pickle not found: {settings_path}")
+    if not results_path.exists():
+        raise FileNotFoundError(f"Results pickle not found: {results_path}")
+    return settings_path, results_path
+
+
+def _parameter_summary(params: dict[str, float]) -> str:
+    summary = []
+    for name in ("s0", "r", "d0", "s_CVD"):
+        if name in params:
+            summary.append(f"{name}={params[name]:.1e}")
+    return ", ".join(summary)
+
+
+def _build_scan_figure(
+    settings: list[dict[str, Any]],
+    results: list[Any],
+    *,
+    active_param_names: tuple[str, ...],
+    n_plots: int,
+    seed: int,
+    dataset_label: str,
+):
+    if not settings:
+        raise ValueError("The selected settings file is empty.")
+    if not results:
+        raise ValueError("The selected results file is empty.")
+
+    rng = np.random.default_rng(seed)
+    surrogate = build_surrogate(active_param_names)
+
+    ncols = min(4, max(1, math.ceil(math.sqrt(n_plots))))
+    nrows = math.ceil(n_plots / ncols)
+    fig, axes = plt.subplots(
+        nrows,
+        ncols,
+        figsize=(4.8 * ncols, 3.8 * nrows),
+        squeeze=False,
+        sharex=True,
+        sharey=True,
+    )
+    flat_axes = axes.ravel()
+    mses: list[float] = []
+
+    for plot_idx in range(n_plots):
+        axis = flat_axes[plot_idx]
+        sample_idx = int(rng.integers(len(settings)))
+        result = results[sample_idx]
+        setting = settings[sample_idx]
+
+        doses = result[0]["k"]
+        xi = result[1]["xi"]
+        theta = result[1]["theta"]
+
+        if theta.ndim == 1:
+            theta = theta.reshape(1, -1)
+
+        available_profiles = 1
+        if available_profiles == 0:
+            raise ValueError(f"Sample {sample_idx} does not contain any profiles to plot.")
+
+        dose_idx = int(rng.integers(available_profiles))
+        dose = float(doses)
+        theta_true = theta[dose_idx].reshape(-1)
+
+        params = {"k": dose}
+        for name in active_param_names:
+            if name == "k":
+                continue
+            params[name] = float(setting[_settings_key(name)])
+
+        _, theta_pred = surrogate.evaluate(xi=xi, **params)
+        theta_pred = np.asarray(theta_pred, dtype=float).reshape(-1)
+        mse = float(np.mean((theta_pred - theta_true) ** 2))
+        mses.append(mse)
+
+        axis.scatter(xi, theta_true, color="black", s=14, alpha=0.75, label="data")
+        axis.plot(xi, theta_pred, color="tab:red", linewidth=2.0, label="surrogate")
+        axis.set_title(
+            f"sample {sample_idx} | k={dose:.1e} | mse={mse:.2e}",
+            fontsize=10,
+        )
+        axis.text(
+            0.02,
+            0.02,
+            _parameter_summary(params),
+            transform=axis.transAxes,
+            fontsize=8,
+            va="bottom",
+            ha="left",
+            bbox={"facecolor": "white", "alpha": 0.8, "edgecolor": "none", "pad": 2.0},
+        )
+        axis.grid(True, alpha=0.25)
+        axis.set_xlim(float(np.min(xi)), float(np.max(xi)))
+        axis.set_ylim(-0.05, 1.05)
+
+        if plot_idx == 0:
+            axis.legend(loc="upper right")
+
+    for axis in flat_axes[n_plots:]:
+        axis.axis("off")
+
+    for axis in axes[-1, :]:
+        axis.set_xlabel("normalised depth")
+    for axis in axes[:, 0]:
+        axis.set_ylabel("normalised thickness")
+
+    fig.suptitle(
+        f"Surrogate scan: {dataset_label} | mean MSE={np.mean(mses):.2e}",
+        fontsize=14,
+    )
+    fig.tight_layout(rect=(0.0, 0.0, 1.0, 0.96))
+    return fig, mses
+
+
+def plot_surrogate_scan(dataset_name: str):
+    settings_path, results_path = _resolve_dataset_paths(
+        REPO_ROOT / "data" / "surrogate_dataset", "dynamic", dataset_name
+    )
+
+    settings = SurrogatePickleDataset._load_pickle(settings_path)
+    results = SurrogatePickleDataset._load_pickle(results_path)
+
+    if len(settings) != len(results):
+        raise ValueError(
+            f"Settings file has {len(settings)} entries but results file has {len(results)}."
+        )
+
+    active_param_names = _active_params_from_dataset_name(dataset_name)
+    dataset_label = f"dynamic_{dataset_name} ({', '.join(active_param_names)})"
+    fig, mses = _build_scan_figure(
+        settings,
+        results,
+        active_param_names=active_param_names,
+        n_plots=12,
+        seed=42,
+        dataset_label=dataset_label,
+    )
+
+    save_path = REPO_ROOT / "output" / f"surrogate_scan_dynamic_{dataset_name}_n{12}.png"
+    save_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(save_path, dpi=800, bbox_inches="tight")
+
+    print(f"Saved surrogate scan to {save_path}")
+    print(f"Plotted 12 profiles from {dataset_label}")
+    print(f"Mean MSE: {np.mean(mses):.3e}")
+    print(f"Median MSE: {np.median(mses):.3e}")
+
+    return fig, np.mean(mses)

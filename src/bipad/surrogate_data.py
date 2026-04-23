@@ -58,7 +58,7 @@ def generate_surrogate_settings(
 
     if inactive_r_k_sampler is None:
         inactive_r_k_sampler = lambda random_state: float(
-            1.0 / 8.0 * _log_uniform_sample(1e-1, 1e1, random_state)
+            1.0 / 8.0 * _log_uniform_sample(-1, 1, random_state)
         )
 
     if active_r_k_sampler is None:
@@ -67,7 +67,7 @@ def generate_surrogate_settings(
             random_state: np.random.Generator, settings: dict[str, float]
         ) -> float:
             return float(
-                (settings["r"] / settings["s0"]) * _log_uniform_sample(1e-2, 1e2, random_state)
+                (settings["r"] / settings["s0"]) * _log_uniform_sample(-2, 2, random_state)
             )
 
         active_r_k_sampler = default_active_r_k_sampler
@@ -75,22 +75,24 @@ def generate_surrogate_settings(
     settings_list: list[dict[str, float]] = []
     for _ in range(num_datapoints):
         settings_copy = dict(base_settings)
-        settings_copy["s0"] = _log_uniform_sample(1e-6, 1e-1, rng)
+        settings_copy["s0"] = _log_uniform_sample(-6, -1, rng)
 
         if not activation_dict.get("r", False):
             settings_copy["r"] = 0.0
             settings_copy["k"] = inactive_r_k_sampler(rng)
         else:
-            settings_copy["r"] = _log_uniform_sample(1e-6, 1e-1, rng)
+            settings_copy["r"] = _log_uniform_sample(-6, -1, rng)
             settings_copy["k"] = active_r_k_sampler(rng, settings_copy)
 
         settings_copy["d0"] = (
-            0.0 if not activation_dict.get("d0", False) else _log_uniform_sample(1e-8, 1e-5, rng)
+            0.0
+            if not activation_dict.get("d0", False)
+            else _log_uniform_sample(-8, min(-5, settings_copy["s0"]), rng)
         )
         settings_copy["s0_CVD"] = (
             0.0
             if not activation_dict.get("s0_CVD", False)
-            else _log_uniform_sample(1e-8, min(1e-4, settings_copy["s0"]), rng)
+            else _log_uniform_sample(-8, min(-6, -1 + settings_copy["s0"]), rng)
         )
         settings_copy["AR"] = ar
         settings_list.append(settings_copy)

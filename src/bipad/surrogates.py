@@ -8,7 +8,6 @@ Key Classes:
   SurrogateModel: Wrapper for neural network-based surrogate models
 
 Key Functions:
-  _sigmoid: Numerically stable sigmoid activation function
   _to_numpy: Convert TensorFlow/Keras outputs to NumPy arrays
 """
 
@@ -19,34 +18,6 @@ from collections.abc import Mapping, Sequence
 import numpy as np
 
 from bipad.parameters import PARAM_INDEX, PARAM_ORDER, canonicalize_param_names, model_columns_for
-
-
-def _sigmoid(x: np.ndarray) -> np.ndarray:
-    """Numerically stable sigmoid activation function.
-
-    Applies sigmoid transformation with clipping to prevent overflow.
-    Useful for constraining outputs to (0, 1) range.
-
-    Parameters
-    ----------
-    x : np.ndarray
-        Input array of any shape.
-
-    Returns
-    -------
-    np.ndarray
-        Sigmoid-transformed array, same shape as input, values in (0, 1).
-
-    Examples
-    --------
-    >>> import numpy as np
-    >>> x = np.array([0, 1, -1])
-    >>> y = _sigmoid(x)
-    >>> y  # doctest: +SKIP
-    array([0.5      , 0.7310586, 0.2689414], dtype=float32)
-    """
-    clipped = np.clip(x, -60.0, 60.0)
-    return 1.0 / (1.0 + np.exp(-clipped))
 
 
 def _to_numpy(value) -> np.ndarray:
@@ -183,7 +154,7 @@ class SurrogateModel:
         Evaluates the neural network at specified points (xi) for multiple
         parameter combinations. Handles parameter space transformations
         (e.g., log10 for rate constants), broadcasts ensemble sizes, and
-        applies sigmoid activation to outputs.
+        returns the model output in the same scale used during training.
 
         Parameters
         ----------
@@ -245,7 +216,7 @@ class SurrogateModel:
         if out_np.ndim == 1:
             out_np = out_np.reshape(-1, 1)
 
-        theta = _sigmoid(out_np[:, 0]).reshape(n_walkers, n_points)
+        theta = out_np[:, 0].reshape(n_walkers, n_points)
         if n_walkers == 1:
             return xi, theta[0]
         return xi, theta

@@ -6,33 +6,12 @@ from pathlib import Path
 from bipad.train import (
     SurrogatePickleDataset,
     discover_surrogate_pickle_pairs,
-    normalize_surrogate_result_entry,
     promote_best_checkpoint,
     train_surrogate,
 )
 
 
 class TrainModuleTests(unittest.TestCase):
-    def test_normalize_surrogate_result_entry_handles_parallel_simulation_tuples(self):
-        entry = (
-            {
-                "s0": 1e-2,
-                "r": 0.0,
-                "d0": 0.0,
-                "s0_CVD": 0.0,
-                "AR": 1000,
-                "k": 1e-3,
-            },
-            ([0.0, 0.5, 1.0], [0.2, 0.15, 0.05]),
-        )
-
-        result = normalize_surrogate_result_entry(entry)
-
-        self.assertEqual(result["dose"].tolist(), [1e-3])
-        self.assertEqual(result["xi"].tolist(), [0.0, 0.5, 1.0])
-        self.assertEqual(result["theta"].tolist(), [[0.2, 0.15, 0.05]])
-        self.assertEqual(result["n"].tolist(), [[0.0, 0.0, 0.0]])
-
     def test_surrogate_pickle_dataset_can_sample_a_batch(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmpdir = Path(tmpdir)
@@ -74,45 +53,6 @@ class TrainModuleTests(unittest.TestCase):
             self.assertEqual(batch[2].shape, (3, 1))
             self.assertEqual(batch[-2].shape, (3, 1))
             self.assertEqual(batch[-1].shape, (3, 1))
-
-    def test_surrogate_pickle_dataset_reads_parallel_simulation_tuple_profiles(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-            settings_path = tmpdir / "dynamic_settings_base.pkl"
-            results_path = tmpdir / "dynamic_results_base.pkl"
-
-            settings = [
-                {
-                    "s0": 1e-2,
-                    "r": 0.0,
-                    "d0": 0.0,
-                    "s0_CVD": 0.0,
-                    "AR": 1000,
-                    "k": 1e-3,
-                }
-            ]
-            results = [
-                (
-                    settings[0],
-                    ([0.2, 0.8], [0.11, 0.44]),
-                )
-            ]
-            settings_path.write_bytes(pickle.dumps(settings))
-            results_path.write_bytes(pickle.dumps(results))
-
-            dataset = SurrogatePickleDataset(
-                settings_path=settings_path,
-                results_path=results_path,
-                model_columns=("k", "s0"),
-                seed=0,
-            )
-            batch = dataset.sample_data_batch(batch_size=1)
-
-            xi_value = float(batch[0].numpy()[0, 0])
-            k_value = float(batch[1].numpy()[0, 0])
-            theta_value = float(batch[-2].numpy()[0, 0])
-            self.assertIn((xi_value, theta_value), {(0.2, 0.11), (0.8, 0.44)})
-            self.assertAlmostEqual(k_value, -3.0, places=6)
 
     def test_discover_surrogate_pickle_pairs_parses_dataset_names(self):
         with tempfile.TemporaryDirectory() as tmpdir:

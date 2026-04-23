@@ -17,14 +17,12 @@ from __future__ import annotations
 
 import multiprocessing
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Optional
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.sparse import diags
 from scipy.sparse.linalg import spsolve
-
-from bipad.parameters import canonicalize_param_names
 
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
@@ -180,7 +178,7 @@ class DoseBasedContinuumUnified:
         target_dose: float,
         N: int = 1000,
         num_time_steps: int = 1000,
-    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    ) -> dict[str, NDArray[np.float64]]:
         """Solve unified transient model to target dose.
 
         Integrates unified continuum equations with separated ALD coverage
@@ -249,7 +247,12 @@ class DoseBasedContinuumUnified:
         self.h_cvd = h_cvd
         self.theta_total = theta_ald + h_cvd
 
-        return xi, self.theta_total
+        result_dict = {
+            "xi": self.xi,
+            "theta": self.theta_total,
+        }
+
+        return result_dict
 
     def evaluate_at(self, query_points: NDArray[np.float64]) -> NDArray[np.float64]:
         """Interpolate total thickness profile at arbitrary spatial points.
@@ -274,7 +277,7 @@ class DoseBasedContinuumUnified:
         return np.interp(query_points, self.xi, self.theta_total)
 
     def run_transient_parallel(
-        self, settings_dict_list: List[Dict[str, Any]], num_workers: int = 4
+        self, settings_dict_list: list[dict[str, Any]], num_workers: int = 4
     ):
         with multiprocessing.Pool(num_workers) as pool:
             results = list(pool.imap(transient_worker, settings_dict_list, chunksize=1))
@@ -356,16 +359,16 @@ class PhysicsModel:
         >>> theta.shape
         (3,)
         """
-        active = canonicalize_param_names(params.keys())
         xi = np.asarray(xi, dtype=float)
 
         # Use unified model for all cases
         sim = DoseBasedContinuumUnified(
-            sticking_prob=params.get("s0", 0.0),
+            dim_dose=params["k"],
+            sticking_prob=params["s0"],
+            # both s0 and k should fail if not applied. We can do withouth the others.
             sticking_prob_cvd=params.get("s_CVD", 0.0),
             recombination_prob=params.get("r", 0.0),
             desorption_prob=params.get("d0", 0.0),
-            dim_dose=params["k"],
             AR=self.AR,
         )
 

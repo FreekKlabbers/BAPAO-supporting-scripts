@@ -2,15 +2,15 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+import keras
+import tensorflow as tf
+
 
 def build_parameterized_dnn(
     model_columns: Sequence[str],
     width: int = 128,
     depth: int = 5,
 ):
-    import tensorflow as tf
-    from tensorflow import keras
-
     class ParameterizedDNN(keras.Model):
         def __init__(self):
             super().__init__()
@@ -20,13 +20,18 @@ def build_parameterized_dnn(
             self.hidden = [
                 keras.layers.Dense(
                     width,
-                    activation="gelu",
+                    activation="tanh",
                     kernel_initializer="he_normal",
                     name=f"hidden_{idx}",
                 )
                 for idx in range(depth)
             ]
-            self.out = keras.layers.Dense(2, name="out")
+            self.out = keras.layers.Dense(
+                1,
+                name="out",
+                kernel_initializer="he_normal",
+                bias_initializer="zeros",
+            )
 
         def call(self, inputs):
             xi = inputs[:, 0:1]
