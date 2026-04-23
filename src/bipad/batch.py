@@ -5,9 +5,13 @@ multiple test cases, managing output collection, and summarizing results.
 Supports distributed evaluation with progress tracking and CSV output.
 
 Key Functions:
+  build_synthetic_validation_cases: Enumerate synthetic validation cases for sweeps
+  make_parameter_combination_config: Build configs from dataset-style parameter sets
   sample_log_uniform_parameters: Generate random parameter samples in log-uniform space
+  run_synthetic_validation_sweep: Run a full synthetic validation sweep with MLflow
   run_inference_case: Execute MCMC inference for a single test case
   run_parallel_validation: Run multiple inference cases in parallel
+  summarize_validation_sweep: Aggregate validation performance by configuration
   summarize_inference_row: Format inference results into a summary row
 """
 
@@ -21,8 +25,320 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 
 import numpy as np
 
+from bipad.constraints import default_physical_constraint
 from bipad.mcmc import run_mcmc
+from bipad.parameters import canonicalize_param_names, resolve_config_param_names
+from bipad.presets import make_config
 from bipad.registry import build_surrogate
+from bipad.synthetic import generate_synthetic_multidose_profile_case
+from bipad.tracking import MLflowTracker, NullTracker
+
+DEFAULT_VALIDATION_BOUNDS: dict[str, tuple[float, float]] = {
+    "s0": (1e-6, 1e-2),
+    "k": (1e-3, 1e1),
+    "r": (1e-8, 1e-2),
+    "d0": (1e-8, 1e-3),
+    "s_CVD": (1e-8, 1e-3),
+}
+
+DEFAULT_PARAMETER_COMBINATIONS: tuple[str, ...] = (
+    "",
+    "d0",
+    "s0_CVD",
+    "d0 s0_CVD",
+    "r",
+    "r d0",
+    "r d0 s0_CVD",
+    "r s0_CVD",
+)
+
+_DATASET_TOKEN_ORDER = ("r", "d0", "s_CVD")
+_DATASET_TOKEN_ALIASES = {
+    "base": "",
+    "s0_CVD": "s_CVD",
+    "s_CVD": "s_CVD",
+}
+
+
+def _coerce_csv_value(value: object) -> object:
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, np.ndarray):
+        return ",".join(str(item) for item in value.tolist())
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
+        return ",".join(str(item) for item in value)
+    return str(value)
+
+
+def _coerce_metric_value(value: object) -> float | None:
+    try:
+        metric = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    if not np.isfinite(metric):
+        return None
+    return metric
+
+
+def _normalize_parameter_token(token: str) -> str:
+    normalized = token.strip()
+    if not normalized:
+        return ""
+    return _DATASET_TOKEN_ALIASES.get(normalized, normalized)
+
+
+def parse_parameter_combination(parameter_combination: str | Sequence[str]) -> tuple[str, ...]:
+    """Parse a user-facing parameter combination into canonical active names.
+
+    Parameters
+    ----------
+    parameter_combination : str or Sequence[str]
+        Combination expressed either as a whitespace-separated string such as
+        ``"r d0 s0_CVD"`` or as a dataset-style token such as ``"r_d0_s0_CVD"``.
+
+    Returns
+    -------
+    tuple[str, ...]
+        Canonical active parameter tuple including the required base
+        parameters ``("s0", "k")``.
+    """
+    if isinstance(parameter_combination, str):
+        text = parameter_combination.strip()
+        if text in {"", "base"}:
+            tokens: list[str] = []
+        elif any(separator in text for separator in (" ", ",")):
+            tokens = [
+                _normalize_parameter_token(token)
+                for token in text.replace(",", " ").split()
+                if token.strip()
+            ]
+        else:
+            remainder = text
+            tokens = []
+            dataset_tokens = ("s0_CVD", "d0", "r", "s_CVD")
+            while remainder:
+                matched = False
+                for token in dataset_tokens:
+                    if remainder.startswith(token):
+                        normalized = _normalize_parameter_token(token)
+                        if normalized:
+                            tokens.append(normalized)
+                        remainder = remainder[len(token) :]
+                        if remainder.startswith("_"):
+                            remainder = remainder[1:]
+                        matched = True
+                        break
+                if not matched:
+                    raise ValueError(f"Unknown dataset token in parameter combination: {remainder}")
+    else:
+        tokens = [_normalize_parameter_token(token) for token in parameter_combination if token]
+
+    optional = [token for token in tokens if token]
+    return canonicalize_param_names(["s0", "k", *optional])
+
+
+def parameter_combination_name(parameter_combination: str | Sequence[str]) -> str:
+    """Return the repo-style dataset name for a parameter combination."""
+    active_names = parse_parameter_combination(parameter_combination)
+    optional = [name for name in _DATASET_TOKEN_ORDER if name in active_names]
+    if not optional:
+        return "base"
+    tokens = ["s0_CVD" if name == "s_CVD" else name for name in optional]
+    return "_".join(tokens)
+
+
+def make_parameter_combination_config(
+    parameter_combination: str | Sequence[str],
+    bounds: Mapping[str, tuple[float, float]],
+    *,
+    fixed_params: Mapping[str, float] | None = None,
+) -> dict[str, object]:
+    """Build a validated config for a dataset-style parameter combination."""
+    active_names = parse_parameter_combination(parameter_combination)
+    fixed = dict(fixed_params or {})
+    free_names = [name for name in active_names if name not in fixed]
+    active_bounds = {name: bounds[name] for name in free_names}
+
+    constraint = None
+    if any(name in active_names for name in ("d0", "s_CVD")):
+        constraint = default_physical_constraint
+
+    return make_config(
+        names=free_names,
+        bounds=active_bounds,
+        fixed_params=fixed,
+        constraint=constraint,
+    )
+
+
+def default_dose_ratios(
+    observation_count: int,
+    *,
+    max_dose_ratio: float = 10.0,
+) -> tuple[float, ...]:
+    """Build a log-spaced dose series from 1 to max_dose_ratio."""
+    if observation_count <= 0:
+        raise ValueError("observation_count must be positive.")
+    if max_dose_ratio <= 0:
+        raise ValueError("max_dose_ratio must be strictly positive.")
+    if observation_count == 1:
+        return (1.0,)
+    exponents = np.linspace(0.0, 1.0, observation_count)
+    return tuple(float(max_dose_ratio**value) for value in exponents)
+
+
+def _sampling_constraint_from_config(config: Mapping[str, object]):
+    constraint = config.get("constraint")
+    fixed_params = config.get("fixed_params", {})
+    if constraint is None:
+        return None
+
+    def wrapped(sampled_params: Mapping[str, float]) -> bool:
+        full_params = dict(fixed_params)
+        full_params.update(sampled_params)
+        return bool(constraint(full_params))
+
+    return wrapped
+
+
+def _make_case_trackers(case: Mapping[str, object]):
+    tracker_config = case.get("tracker_config")
+    if not isinstance(tracker_config, Mapping):
+        tracker = case.get("tracker")
+        if tracker is None:
+            return NullTracker(), NullTracker()
+        return NullTracker(), tracker
+
+    kind = tracker_config.get("kind", "mlflow")
+    if kind != "mlflow":
+        raise ValueError(f"Unsupported tracker kind: {kind}")
+
+    tracker_kwargs = {
+        "experiment_name": tracker_config.get("experiment_name"),
+        "run_name": tracker_config.get("run_name"),
+        "tags": tracker_config.get("tags"),
+        "nested": bool(tracker_config.get("nested", False)),
+        "artifact_tmp_dir": tracker_config.get("artifact_tmp_dir"),
+    }
+    return MLflowTracker(**tracker_kwargs), MLflowTracker(**tracker_kwargs)
+
+
+def _serialize_tracker_artifact(payload: Mapping[str, object]) -> dict[str, object]:
+    return {key: _coerce_csv_value(value) for key, value in payload.items()}
+
+
+def build_synthetic_validation_cases(
+    *,
+    parameter_combinations: Sequence[str | Sequence[str]] = DEFAULT_PARAMETER_COMBINATIONS,
+    bounds: Mapping[str, tuple[float, float]] = DEFAULT_VALIDATION_BOUNDS,
+    n_cases_per_configuration: int,
+    xi_obs,
+    sigma_noise: float | Sequence[float] | Sequence[Sequence[float]],
+    observation_counts: Sequence[int] = (1, 2, 3),
+    max_dose_ratio: float = 10.0,
+    dose_ratios_by_count: Mapping[int, Sequence[float]] | None = None,
+    fixed_params_by_configuration: Mapping[str, Mapping[str, float]] | None = None,
+    nwalkers: int = 64,
+    nsteps: int = 5000,
+    burn_frac: float = 0.25,
+    AR: int = 1000,
+    physics_grid_size: int = 1000,
+    random_state=None,
+    tracker_config: Mapping[str, object] | None = None,
+    metadata: Mapping[str, object] | None = None,
+) -> list[dict[str, object]]:
+    """Build a large synthetic validation sweep across configurations.
+
+    Each sampled truth is reused across every requested observation count for
+    the same parameter combination, which makes identifiability comparisons
+    between 1-, 2-, and 3-profile runs easier.
+    """
+    rng = np.random.default_rng(random_state)
+    base_metadata = dict(metadata or {})
+    fixed_lookup = dict(fixed_params_by_configuration or {})
+    cases: list[dict[str, object]] = []
+
+    for combination in parameter_combinations:
+        combination_name = parameter_combination_name(combination)
+        config = make_parameter_combination_config(
+            combination,
+            bounds,
+            fixed_params=fixed_lookup.get(combination_name),
+        )
+        sample_bounds = {
+            name: bounds[name]
+            for name in config["names"]  # type: ignore[index]
+        }
+        truths = sample_log_uniform_parameters(
+            n_cases_per_configuration,
+            sample_bounds,
+            constraint=_sampling_constraint_from_config(config),
+            random_state=int(rng.integers(0, 2**31 - 1)),
+        )
+
+        resolved_param_names = resolve_config_param_names(config)
+        for truth_index, true_params in enumerate(truths):
+            for observation_count in observation_counts:
+                dose_ratios = (
+                    tuple(float(value) for value in dose_ratios_by_count[observation_count])
+                    if dose_ratios_by_count is not None and observation_count in dose_ratios_by_count
+                    else default_dose_ratios(
+                        observation_count,
+                        max_dose_ratio=max_dose_ratio,
+                    )
+                )
+                case_seed = int(rng.integers(0, 2**31 - 1))
+                case_id = f"{combination_name}_obs{observation_count}_{truth_index:04d}"
+                synthetic_case = generate_synthetic_multidose_profile_case(
+                    config=config,
+                    true_params=true_params,
+                    xi_obs=xi_obs,
+                    dose_ratios=dose_ratios,
+                    sigma_noise=sigma_noise,
+                    AR=AR,
+                    physics_grid_size=physics_grid_size,
+                    random_state=case_seed,
+                    metadata={
+                        "source": "synthetic",
+                        "parameter_combination": combination_name,
+                        "active_parameters": ",".join(resolved_param_names),
+                        "observation_count": observation_count,
+                        "dose_ratios": ",".join(f"{value:.6g}" for value in dose_ratios),
+                        "truth_index": truth_index,
+                        **base_metadata,
+                    },
+                )
+                synthetic_case.update(
+                    {
+                        "case_id": case_id,
+                        "nwalkers": nwalkers,
+                        "nsteps": nsteps,
+                        "burn_frac": burn_frac,
+                        "random_state": case_seed,
+                    }
+                )
+                if tracker_config is not None:
+                    tags = dict(tracker_config.get("tags") or {})  # type: ignore[union-attr]
+                    tags.update(
+                        {
+                            "workflow": "synthetic_validation",
+                            "parameter_combination": combination_name,
+                            "observation_count": str(observation_count),
+                        }
+                    )
+                    synthetic_case["tracker_config"] = {
+                        "kind": "mlflow",
+                        "experiment_name": tracker_config.get("experiment_name"),
+                        "run_name": f"{tracker_config.get('run_name_prefix', 'validation')}_{case_id}",
+                        "nested": bool(tracker_config.get("nested", False)),
+                        "artifact_tmp_dir": tracker_config.get("artifact_tmp_dir"),
+                        "tags": tags,
+                    }
+                cases.append(synthetic_case)
+
+    return cases
 
 
 def sample_log_uniform_parameters(
@@ -133,7 +449,10 @@ def summarize_inference_row(
         "case_id": case_id,
         "bic": results.get("bic"),
         "max_loglike": results.get("max_loglike"),
+        "n_parameters": results.get("n_parameters"),
+        "n_observations": results.get("n_observations"),
         "acceptance_fraction": results.get("acceptance_fraction"),
+        "thin": results.get("thin"),
         "runtime_seconds": results.get("runtime_seconds"),
     }
 
@@ -143,6 +462,11 @@ def summarize_inference_row(
     for index, name in enumerate(results.get("parameter_names", config["names"])):  # type: ignore[index]
         estimate = results["map"][index]  # type: ignore[index]
         row[f"{name}_map"] = float(estimate)
+        posterior_std = results.get("posterior_std")
+        if posterior_std is not None:
+            std_value = float(posterior_std[index])  # type: ignore[index]
+            row[f"{name}_std"] = std_value
+            row[f"{name}_rel_std_%"] = std_value / max(float(estimate), 1e-12) * 100.0
         if true_params is not None and name in true_params:
             truth = float(true_params[name])
             row[f"{name}_true"] = truth
@@ -203,30 +527,72 @@ def run_inference_case(case: Mapping[str, object]) -> dict[str, object]:
     if model is None:
         model = build_surrogate(config)  # type: ignore[arg-type]
 
-    results = run_mcmc(
-        model=model,
-        config=config,  # type: ignore[arg-type]
-        observations=case.get("observations"),
-        xi_obs=case.get("xi_obs"),
-        theta_obs=case.get("theta_obs"),
-        theta_sigma=case.get("theta_sigma"),
-        nwalkers=case.get("nwalkers", 64),
-        nsteps=case.get("nsteps", 5000),
-        burn_frac=case.get("burn_frac", 0.25),
-        initial_estimates=case.get("initial_estimates"),
-        initial_spreads=case.get("initial_spreads"),
-        init_theta_log=case.get("init_theta_log"),
-        random_state=case.get("random_state"),
-        tracker=case.get("tracker"),
-    )
+    case_tracker, mcmc_tracker = _make_case_trackers(case)
+    status = "FAILED"
+    try:
+        case_tracker.start_run()
+        case_tracker.log_params(
+            {
+                "case_id": case.get("case_id"),
+                "workflow": "batch_validation",
+                "parameter_combination": case.get("metadata", {}).get("parameter_combination")
+                if isinstance(case.get("metadata"), Mapping)
+                else None,
+                "observation_count": case.get("metadata", {}).get("observation_count")
+                if isinstance(case.get("metadata"), Mapping)
+                else None,
+            }
+        )
+        true_params = case.get("true_params")
+        if isinstance(true_params, Mapping):
+            case_tracker.log_dict(
+                _serialize_tracker_artifact(
+                    {f"{name}_true": value for name, value in true_params.items()}
+                ),
+                "synthetic_truth.json",
+            )
 
-    return summarize_inference_row(
-        case_id=case.get("case_id"),
-        config=config,  # type: ignore[arg-type]
-        results=results,
-        true_params=case.get("true_params"),
-        metadata=case.get("metadata"),
-    )
+        random_state = case.get("random_state")
+        if random_state is not None and not isinstance(random_state, np.random.Generator):
+            random_state = np.random.default_rng(random_state)
+
+        results = run_mcmc(
+            model=model,
+            config=config,  # type: ignore[arg-type]
+            observations=case.get("observations"),
+            xi_obs=case.get("xi_obs"),
+            theta_obs=case.get("theta_obs"),
+            theta_sigma=case.get("theta_sigma"),
+            nwalkers=case.get("nwalkers", 64),
+            nsteps=case.get("nsteps", 5000),
+            burn_frac=case.get("burn_frac", 0.25),
+            initial_estimates=case.get("initial_estimates"),
+            initial_spreads=case.get("initial_spreads"),
+            init_theta_log=case.get("init_theta_log"),
+            random_state=random_state,
+            tracker=mcmc_tracker,
+        )
+
+        row = summarize_inference_row(
+            case_id=case.get("case_id"),
+            config=config,  # type: ignore[arg-type]
+            results=results,
+            true_params=true_params if isinstance(true_params, Mapping) else None,
+            metadata=case.get("metadata"),
+        )
+        case_tracker.log_metrics(
+            {
+                "bic": row.get("bic"),
+                "max_loglike": row.get("max_loglike"),
+                "acceptance_fraction": row.get("acceptance_fraction"),
+                "runtime_seconds": row.get("runtime_seconds"),
+            }
+        )
+        case_tracker.log_dict(_serialize_tracker_artifact(row), "case_summary.json")
+        status = "FINISHED"
+        return row
+    finally:
+        case_tracker.end_run(status=status)
 
 
 def run_parallel_validation(
@@ -283,6 +649,7 @@ def run_parallel_validation(
 
     writer = None
     handle = None
+    fieldnames: list[str] = []
     try:
         if output_path is not None:
             handle = open(output_path, "w", newline="", encoding="utf-8")
@@ -295,10 +662,26 @@ def run_parallel_validation(
                 rows.append(row)
 
                 if handle is not None:
-                    if writer is None:
-                        writer = csv.DictWriter(handle, fieldnames=list(row.keys()))
+                    rewrote_file = False
+                    new_keys = [key for key in row.keys() if key not in fieldnames]
+                    if new_keys:
+                        fieldnames.extend(new_keys)
+                        handle.seek(0)
+                        handle.truncate()
+                        writer = csv.DictWriter(handle, fieldnames=fieldnames)
                         writer.writeheader()
-                    writer.writerow(row)
+                        writer.writerows(
+                            [{key: _coerce_csv_value(value) for key, value in entry.items()} for entry in rows]
+                        )
+                        rewrote_file = True
+                    elif writer is None:
+                        writer = csv.DictWriter(handle, fieldnames=list(row.keys()))
+                        fieldnames = list(row.keys())
+                        writer.writeheader()
+                    if writer is None:
+                        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+                    if not rewrote_file:
+                        writer.writerow({key: _coerce_csv_value(value) for key, value in row.items()})
                     handle.flush()
 
                 if progress:
@@ -314,3 +697,172 @@ def run_parallel_validation(
             handle.close()
 
     return rows
+
+
+def summarize_validation_sweep(rows: Sequence[Mapping[str, object]]) -> dict[str, object]:
+    """Aggregate validation rows overall and by configuration/profile count."""
+    groups: dict[tuple[object, object], list[Mapping[str, object]]] = {}
+    for row in rows:
+        key = (row.get("parameter_combination"), row.get("observation_count"))
+        groups.setdefault(key, []).append(row)
+
+    def summarize_group(entries: Sequence[Mapping[str, object]]) -> dict[str, object]:
+        summary: dict[str, object] = {"count": len(entries)}
+        for source_key in ("bic", "runtime_seconds", "acceptance_fraction", "max_loglike"):
+            values = [
+                metric
+                for metric in (_coerce_metric_value(entry.get(source_key)) for entry in entries)
+                if metric is not None
+            ]
+            if values:
+                summary[f"mean_{source_key}"] = float(np.mean(values))
+                summary[f"median_{source_key}"] = float(np.median(values))
+
+        rel_err_keys = sorted(
+            {
+                key
+                for entry in entries
+                for key in entry.keys()
+                if isinstance(key, str) and key.endswith("_rel_err_%")
+            }
+        )
+        for key in rel_err_keys:
+            values = [
+                metric
+                for metric in (_coerce_metric_value(entry.get(key)) for entry in entries)
+                if metric is not None
+            ]
+            if values:
+                summary[f"mean_{key}"] = float(np.mean(values))
+                summary[f"median_{key}"] = float(np.median(values))
+        return summary
+
+    by_group = []
+    for (parameter_combination, observation_count), entries in sorted(
+        groups.items(),
+        key=lambda item: (
+            str(item[0][0]),
+            -1 if item[0][1] is None else int(item[0][1]),
+        ),
+    ):
+        group_summary = summarize_group(entries)
+        group_summary["parameter_combination"] = parameter_combination
+        group_summary["observation_count"] = observation_count
+        by_group.append(group_summary)
+
+    overall = summarize_group(rows)
+    overall["total_cases"] = len(rows)
+    return {"overall": overall, "by_group": by_group}
+
+
+def run_synthetic_validation_sweep(
+    *,
+    parameter_combinations: Sequence[str | Sequence[str]] = DEFAULT_PARAMETER_COMBINATIONS,
+    bounds: Mapping[str, tuple[float, float]] = DEFAULT_VALIDATION_BOUNDS,
+    n_cases_per_configuration: int,
+    xi_obs,
+    sigma_noise: float | Sequence[float] | Sequence[Sequence[float]],
+    observation_counts: Sequence[int] = (1, 2, 3),
+    max_dose_ratio: float = 10.0,
+    dose_ratios_by_count: Mapping[int, Sequence[float]] | None = None,
+    fixed_params_by_configuration: Mapping[str, Mapping[str, float]] | None = None,
+    nwalkers: int = 64,
+    nsteps: int = 5000,
+    burn_frac: float = 0.25,
+    AR: int = 1000,
+    physics_grid_size: int = 1000,
+    output_path: str | os.PathLike[str] | None = None,
+    max_workers: int | None = None,
+    progress: bool = True,
+    experiment_name: str | None = None,
+    run_name: str | None = None,
+    tracking_uri: str | None = None,
+    artifact_tmp_dir: str | os.PathLike[str] | None = None,
+    skip_mlflow: bool = False,
+    random_state=None,
+    metadata: Mapping[str, object] | None = None,
+) -> dict[str, object]:
+    """Run a full synthetic validation sweep and optionally log it to MLflow."""
+    if tracking_uri is not None and not skip_mlflow:
+        import mlflow
+
+        mlflow.set_tracking_uri(tracking_uri)
+
+    child_tracker_config = None
+    parent_tracker = NullTracker()
+    if not skip_mlflow:
+        child_tracker_config = {
+            "experiment_name": experiment_name,
+            "run_name_prefix": run_name or "synthetic_validation",
+            "artifact_tmp_dir": artifact_tmp_dir,
+            "tags": {
+                "workflow": "synthetic_validation",
+            },
+        }
+        parent_tracker = MLflowTracker(
+            experiment_name=experiment_name,
+            run_name=run_name,
+            tags={"workflow": "synthetic_validation"},
+            artifact_tmp_dir=artifact_tmp_dir,
+        )
+
+    cases = build_synthetic_validation_cases(
+        parameter_combinations=parameter_combinations,
+        bounds=bounds,
+        n_cases_per_configuration=n_cases_per_configuration,
+        xi_obs=xi_obs,
+        sigma_noise=sigma_noise,
+        observation_counts=observation_counts,
+        max_dose_ratio=max_dose_ratio,
+        dose_ratios_by_count=dose_ratios_by_count,
+        fixed_params_by_configuration=fixed_params_by_configuration,
+        nwalkers=nwalkers,
+        nsteps=nsteps,
+        burn_frac=burn_frac,
+        AR=AR,
+        physics_grid_size=physics_grid_size,
+        random_state=random_state,
+        tracker_config=child_tracker_config,
+        metadata=metadata,
+    )
+
+    with parent_tracker:
+        parent_tracker.log_params(
+            {
+                "n_cases_per_configuration": n_cases_per_configuration,
+                "nwalkers": nwalkers,
+                "nsteps": nsteps,
+                "burn_frac": burn_frac,
+                "max_dose_ratio": max_dose_ratio,
+                "num_parameter_combinations": len(parameter_combinations),
+                "num_observation_counts": len(observation_counts),
+                "total_cases": len(cases),
+            }
+        )
+        parent_tracker.log_dict(
+            {
+                "parameter_combinations": [parameter_combination_name(item) for item in parameter_combinations],
+                "observation_counts": list(observation_counts),
+                "bounds": dict(bounds),
+                "metadata": dict(metadata or {}),
+            },
+            "synthetic_validation_config.json",
+        )
+
+        rows = run_parallel_validation(
+            cases,
+            output_path=output_path,
+            max_workers=max_workers,
+            progress=progress,
+        )
+        summary = summarize_validation_sweep(rows)
+        parent_tracker.log_metrics(summary["overall"])
+        parent_tracker.log_dict(summary, "synthetic_validation_summary.json")
+        if output_path is not None and os.path.exists(output_path):
+            parent_tracker.log_artifact(str(output_path), artifact_path="results")
+
+    return {
+        "cases": cases,
+        "rows": rows,
+        "summary": summary,
+    }

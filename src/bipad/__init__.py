@@ -1,11 +1,19 @@
 from bipad._version import __version__
 from bipad.batch import (
+    DEFAULT_PARAMETER_COMBINATIONS,
+    DEFAULT_VALIDATION_BOUNDS,
+    build_synthetic_validation_cases,
+    default_dose_ratios,
+    make_parameter_combination_config,
+    parse_parameter_combination,
     run_inference_case,
     run_parallel_validation,
+    run_synthetic_validation_sweep,
     sample_log_uniform_parameters,
     summarize_inference_row,
+    summarize_validation_sweep,
 )
-from bipad.constraints import constraint_s0_gt_d0
+from bipad.constraints import constraint_s0_gt_d0, constraint_s0_gt_s_cvd, default_physical_constraint
 from bipad.likelihoods import GaussianObservation, ProfileObservation
 from bipad.mcmc import (
     compute_bic,
@@ -45,7 +53,11 @@ from bipad.registry import (
     register_model_spec,
 )
 from bipad.surrogates import SurrogateModel
-from bipad.synthetic import generate_synthetic_paired_profile_case, generate_synthetic_profile_case
+from bipad.synthetic import (
+    generate_synthetic_multidose_profile_case,
+    generate_synthetic_paired_profile_case,
+    generate_synthetic_profile_case,
+)
 from bipad.thermal_workflow import (
     DEFAULT_THERMAL_BOUNDS,
     DEFAULT_THERMAL_DESORPTION_BOUNDS,
@@ -64,8 +76,10 @@ from bipad.train import (
 )
 
 __all__ = [
+    "DEFAULT_PARAMETER_COMBINATIONS",
     "DEFAULT_THERMAL_BOUNDS",
     "DEFAULT_THERMAL_DESORPTION_BOUNDS",
+    "DEFAULT_VALIDATION_BOUNDS",
     "MODEL_REGISTRY",
     "PARAM_ORDER",
     "DoseBasedContinuumUnified",
@@ -79,12 +93,17 @@ __all__ = [
     "__version__",
     "available_models",
     "build_surrogate",
+    "build_synthetic_validation_cases",
     "build_thermal_comparison_specs",
     "compare_bic_runs",
     "compute_bic",
     "constraint_s0_gt_d0",
+    "constraint_s0_gt_s_cvd",
+    "default_dose_ratios",
+    "default_physical_constraint",
     "desorption_config",
     "gaussian_observation",
+    "generate_synthetic_multidose_profile_case",
     "generate_synthetic_paired_profile_case",
     "generate_synthetic_profile_case",
     "load_thermal_profile_csv",
@@ -94,6 +113,7 @@ __all__ = [
     "make_config",
     "observation_count",
     "paired_profile_observations",
+    "parse_parameter_combination",
     "plasma_config",
     "plot_bic_comparison",
     "plot_chain_traces",
@@ -103,18 +123,21 @@ __all__ = [
     "plot_profile_observations",
     "plot_truth_vs_estimate",
     "promote_best_checkpoint",
+    "make_parameter_combination_config",
     "register_model_instance",
     "register_model_spec",
     "resolve_parameter_batch",
     "run_inference_case",
     "run_mcmc",
     "run_parallel_validation",
+    "run_synthetic_validation_sweep",
     "run_surrogate_sweep",
     "run_thermal_bic_comparison",
     "sample_log_uniform_parameters",
     "single_profile_observation",
     "summarize_inference_row",
     "summarize_posterior",
+    "summarize_validation_sweep",
     "thermal_config",
     "train_surrogate",
     "unpack_theta",
