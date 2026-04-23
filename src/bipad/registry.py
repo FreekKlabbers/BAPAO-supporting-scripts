@@ -111,15 +111,11 @@ def default_model_directories() -> list[Path]:
     (colon-separated on Unix, semicolon-separated on Windows).
     """
     package_root = Path(__file__).resolve().parent
-    repo_root = package_root.parents[2]
-    workspace_root = repo_root.parent
+    repo_root = package_root.parents[1]
 
     directories = [
         package_root / "models",
         repo_root / "models",
-        workspace_root / "thermo-tool" / "models",
-        workspace_root / "plasma-tool" / "models",
-        workspace_root / "deeponet-surrogate" / "models",
     ]
 
     extra_dirs = os.environ.get("BIPAD_MODEL_DIRS")

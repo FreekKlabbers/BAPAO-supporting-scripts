@@ -36,7 +36,7 @@ from bipad.plotting import (
     plot_pairwise_posteriors,
     plot_profile_fit,
 )
-from bipad.presets import make_config, single_profile_observation
+from bipad.presets import desorption_config, single_profile_observation, thermal_config
 from bipad.registry import build_surrogate
 from bipad.tracking import NullTracker
 
@@ -177,14 +177,8 @@ def build_thermal_comparison_specs(
     >>> skd0_spec.name
     'thermal_skd0'
     """
-    sk_config = make_config(
-        names=["s0", "k"],
-        bounds=bounds_sk or DEFAULT_THERMAL_BOUNDS,
-    )
-    skd0_config = make_config(
-        names=["s0", "k", "d0"],
-        bounds=bounds_skd0 or DEFAULT_THERMAL_DESORPTION_BOUNDS,
-    )
+    sk_config = thermal_config(bounds_sk or DEFAULT_THERMAL_BOUNDS)
+    skd0_config = desorption_config(bounds_skd0 or DEFAULT_THERMAL_DESORPTION_BOUNDS)
     return (
         ThermalModelSpec(name="thermal_sk", label="(s0, k)", config=sk_config),
         ThermalModelSpec(name="thermal_skd0", label="(s0, k, d0)", config=skd0_config),
@@ -527,13 +521,13 @@ def run_thermal_bic_comparison(
                         "postprocess_batch_size": postprocess_batch_size,
                     }
                 )
-                child_tracker.log_dict(
-                    {
-                        "config": dict(config),
-                        "dataset": dataset_metadata,
-                    },
-                    "thermal_run_setup.json",
-                )
+                # child_tracker.log_dict(
+                #     {
+                #         "config": dict(config),
+                #         "dataset": dataset_metadata,
+                #     },
+                #     "thermal_run_setup.json",
+                # )
 
                 results = run_mcmc(
                     model=model,
@@ -586,7 +580,7 @@ def run_thermal_bic_comparison(
                 summary["model_label"] = spec.label
                 summary["config"] = dict(config)
                 summary_path = model_output_dir / "run_summary.json"
-                _save_json(summary, summary_path)
+                #_save_json(summary, summary_path)
 
                 child_tracker.log_metrics(
                     {
@@ -599,7 +593,7 @@ def run_thermal_bic_comparison(
                 child_tracker.log_artifact(str(posterior_path), artifact_path="figures")
                 child_tracker.log_artifact(str(trace_path), artifact_path="figures")
                 child_tracker.log_artifact(str(fit_path), artifact_path="figures")
-                child_tracker.log_artifact(str(summary_path), artifact_path="summaries")
+                #child_tracker.log_artifact(str(summary_path), artifact_path="summaries")
                 child_status = "FINISHED"
             finally:
                 child_tracker.end_run(status=child_status)

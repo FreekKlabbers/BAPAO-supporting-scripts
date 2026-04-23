@@ -24,7 +24,9 @@ def parse_args():
         help="Path to a thermal CSV dataset with Distance and Normalized signal columns.",
     )
     parser.add_argument("--theta-sigma", type=float, default=0.03, help="Observation noise sigma.")
-    parser.add_argument("--ar", type=int, default=1000, help="Aspect ratio used in the physics model.")
+    parser.add_argument(
+        "--ar", type=int, default=1000, help="Aspect ratio used in the physics model."
+    )
     parser.add_argument("--nwalkers", type=int, default=64, help="Number of emcee walkers.")
     parser.add_argument("--nsteps", type=int, default=4000, help="Number of MCMC steps.")
     parser.add_argument("--burn-frac", type=float, default=0.25, help="Burn-in fraction.")

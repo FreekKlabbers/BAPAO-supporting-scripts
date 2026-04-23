@@ -20,7 +20,7 @@ def build_parameterized_dnn(
             self.hidden = [
                 keras.layers.Dense(
                     width,
-                    activation="tanh",
+                    activation="gelu",
                     kernel_initializer="he_normal",
                     name=f"hidden_{idx}",
                 )
@@ -29,8 +29,10 @@ def build_parameterized_dnn(
             self.out = keras.layers.Dense(
                 1,
                 name="out",
-                kernel_initializer="he_normal",
-                bias_initializer="zeros",
+                kernel_initializer="zeros",
+                bias_initializer=keras.initializers.Constant(0.5),
+                # kernel_initializer="he_normal",
+                # bias_initializer="zeros",
             )
 
         def call(self, inputs):

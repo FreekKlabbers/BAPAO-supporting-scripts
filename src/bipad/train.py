@@ -54,7 +54,7 @@ DATASET_RESULTS_SUFFIX = "_results_"
 DATASET_SETTINGS_SUFFIX = "_settings_"
 
 # for default data directory and to resolve dataset paths
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
