@@ -5,6 +5,7 @@ from collections.abc import Sequence
 import keras
 import tensorflow as tf
 
+tf.keras.mixed_precision.set_global_policy('mixed_float16')
 
 def build_parameterized_dnn(
     model_columns: Sequence[str],

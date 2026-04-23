@@ -202,18 +202,37 @@ class ProfileObservation:
     def num_observations(self) -> int:
         return int(np.asarray(self.theta_obs).size)
 
-    def log_likelihood_vectorized(self, model, params: ParameterBatch) -> np.ndarray:
+    def log_likelihood_vectorized(self, model, params):
         obs_params = _apply_transform(params, self.transform)
+
         if self.predictor is None:
             _, prediction = model.evaluate(self.xi_obs, **obs_params)
         else:
             prediction = self.predictor(model, obs_params)
 
         prediction = _broadcast_prediction(prediction, self.theta_obs)
+
+        if not np.all(np.isfinite(prediction)):
+            return np.full(prediction.shape[0], -np.inf)
+
         observed = _flatten_observed(self.theta_obs)
-        sigma2 = _flatten_observed(self.theta_sigma) ** 2
+        sigma = _flatten_observed(self.theta_sigma)
+
+        if np.any(sigma <= 0) or not np.all(np.isfinite(sigma)):
+            return np.full(prediction.shape[0], -np.inf)
+
+        sigma2 = sigma**2
+
+        if prediction.shape[1] != observed.size:
+            raise ValueError("Prediction/observation shape mismatch")
+
         resid = prediction - observed.reshape(1, -1)
-        return -0.5 * np.sum((resid**2 / sigma2) + np.log(2 * np.pi * sigma2), axis=1)
+
+        term = resid**2 / sigma2
+        if not np.all(np.isfinite(term)):
+            return np.full(prediction.shape[0], -np.inf)
+
+        return -0.5 * np.sum(term + np.log(2 * np.pi * sigma2), axis=1)
 
     def summary(self) -> dict[str, object]:
         return {

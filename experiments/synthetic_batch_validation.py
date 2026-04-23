@@ -15,8 +15,20 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+import os
+
+os.environ["TF_FORCE_GPU_ALLOW_GROWTH"] = "true"
+os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 
 import numpy as np
+import tensorflow as tf
+gpus = tf.config.list_physical_devices('GPU')
+if gpus:
+    try:
+        for gpu in gpus:
+            tf.config.experimental.set_memory_growth(gpu, True)
+    except RuntimeError as e:
+        print(f"Memory growth error: {e}")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = REPO_ROOT / "src"
@@ -88,7 +100,7 @@ def parse_args():
     parser.add_argument(
         "--num-workers",
         type=int,
-        default=None,
+        default=18, # to not overload the simPC and take all compute 
         help="Worker processes for parallel validation. Defaults to os.cpu_count().",
     )
     parser.add_argument(
@@ -174,4 +186,10 @@ def main():
 
 
 if __name__ == "__main__":
+    import multiprocessing as mp
+    # Force 'spawn' to ensure workers get a fresh CUDA initialization
+    try:
+        mp.set_start_method('spawn', force=True)
+    except RuntimeError:
+        pass
     main()

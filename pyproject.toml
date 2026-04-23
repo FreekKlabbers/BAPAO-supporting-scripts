@@ -22,6 +22,7 @@ dependencies = [
     "numpy",
     "scipy",
     "tensorflow>=2.10",
+    "mlflow"
 ]
 
 [project.optional-dependencies]
