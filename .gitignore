@@ -16,3 +16,4 @@ mlruns/
 checkpoints/
 logs/
 commands.txt
+mlflow.db
