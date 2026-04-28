@@ -13,16 +13,17 @@ python experiments/synthetic_batch_validation.py --parameter-combinations r_d0_s
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
-import os
 
 os.environ["TF_FORCE_GPU_ALLOW_GROWTH"] = "true"
 os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 
 import numpy as np
 import tensorflow as tf
-gpus = tf.config.list_physical_devices('GPU')
+
+gpus = tf.config.list_physical_devices("GPU")
 if gpus:
     try:
         for gpu in gpus:
@@ -40,6 +41,7 @@ from bipad import (
     DEFAULT_VALIDATION_BOUNDS,
     run_synthetic_validation_sweep,
 )
+import contextlib
 
 
 def parse_args():
@@ -100,7 +102,7 @@ def parse_args():
     parser.add_argument(
         "--num-workers",
         type=int,
-        default=18, # to not overload the simPC and take all compute 
+        default=18,  # to not overload the simPC and take all compute
         help="Worker processes for parallel validation. Defaults to os.cpu_count().",
     )
     parser.add_argument(
@@ -187,9 +189,8 @@ def main():
 
 if __name__ == "__main__":
     import multiprocessing as mp
+
     # Force 'spawn' to ensure workers get a fresh CUDA initialization
-    try:
-        mp.set_start_method('spawn', force=True)
-    except RuntimeError:
-        pass
+    with contextlib.suppress(RuntimeError):
+        mp.set_start_method("spawn", force=True)
     main()
