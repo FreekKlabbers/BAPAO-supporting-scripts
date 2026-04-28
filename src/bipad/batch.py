@@ -32,6 +32,7 @@ from bipad.presets import make_config
 from bipad.registry import build_surrogate
 from bipad.synthetic import generate_synthetic_multidose_profile_case
 from bipad.tracking import MLflowTracker, NullTracker
+from bipad.utils import uniform_log_sample
 
 DEFAULT_VALIDATION_BOUNDS: dict[str, tuple[float, float]] = {
     "s0": (1e-6, 1e-2),
@@ -40,6 +41,44 @@ DEFAULT_VALIDATION_BOUNDS: dict[str, tuple[float, float]] = {
     "d0": (1e-8, 1e-3),
     "s_CVD": (1e-8, 1e-3),
 }
+
+
+# use to get a decent dose for all thermal cases
+def thermal_dose_sampler(rng: np.random.Generator) -> float:
+    """Sample a thermal dose value from a log-uniform distribution."""
+    return float(1 / 8 * uniform_log_sample(0.3, 3, rng))
+
+
+# use to get a decent dose for all recombination cases without CVD
+def plasma_dose_sampler(s0, r, rng: np.random.Generator) -> float:
+    """Sample a plasma dose value from a log-uniform distribution."""
+    return float(r / s0 * uniform_log_sample(1e-1, 1e1, rng))
+
+
+# use to get a decent dose for all recombination cases with CVD
+def plasma_CVD_sampler(s0_CVD, rng: np.random.Generator) -> float:
+    """Sample a plasma CVD value from a log-uniform distribution."""
+    return float(8 * 1e7 / s0_CVD * uniform_log_sample(1e-1, 1e0, rng))
+
+
+# sets a physical max d0, such to keep in normal ranges
+def d0_sampler(s0, rng: np.random.Generator) -> float:
+    """Sample a d0 value from a log-uniform distribution."""
+    return uniform_log_sample(1e-8, min(1e-5, s0), rng)
+
+
+# sets a physical max s_CVD, such to keep in normal ranges
+def CVD_sampler(s0, rng: np.random.Generator) -> float:
+    """Sample a CVD value from a log-uniform distribution."""
+    return uniform_log_sample(1e-8, min(5 * 1e-6, 0.1 * s0), rng)
+
+
+# as r increases, the dose should increase exponentially to make sure there is
+# an actuall difference in the profiles. This sampler is used to get a decent dose for all
+def recombination_dose_sampler(r) -> float:
+    """Sample a multiplier value from a log-uniform distribution."""
+    return 1 + 2 ** ((5 + np.log10(r)) * 5)
+
 
 DEFAULT_PARAMETER_COMBINATIONS: tuple[str, ...] = (
     "",
@@ -283,19 +322,43 @@ def build_synthetic_validation_cases(
             for observation_count in observation_counts:
                 dose_ratios = (
                     tuple(float(value) for value in dose_ratios_by_count[observation_count])
-                    if dose_ratios_by_count is not None and observation_count in dose_ratios_by_count
+                    if dose_ratios_by_count is not None
+                    and observation_count in dose_ratios_by_count
                     else default_dose_ratios(
                         observation_count,
                         max_dose_ratio=max_dose_ratio,
                     )
                 )
-                case_seed = int(rng.integers(0, 2**31 - 1))
+
+                # Apply dose sampler based on active parameters
+                case_dose_ratios = list(dose_ratios)
+                case_rng_seed = int(rng.integers(0, 2**31 - 1))
+                case_rng = np.random.default_rng(case_rng_seed)
+
+                # Determine which dose sampler to apply based on active parameters
+                if "r" in true_params and "s0" in true_params:
+                    if "s_CVD" in true_params:
+                        # Plasma case with CVD
+                        base_dose = plasma_CVD_sampler(true_params["s_CVD"], case_rng)
+                    else:
+                        # Plasma case without CVD
+                        base_dose = plasma_dose_sampler(
+                            true_params["s0"], true_params["r"], case_rng
+                        )
+                    # Scale the dose ratios by the base dose
+                    case_dose_ratios = [base_dose * ratio for ratio in case_dose_ratios]
+                elif "s0" in true_params and "s_CVD" not in true_params and "r" not in true_params:
+                    # Thermal case (base case with only s0, k)
+                    base_dose = thermal_dose_sampler(case_rng)
+                    case_dose_ratios = [base_dose * ratio for ratio in case_dose_ratios]
+
+                case_seed = case_rng_seed
                 case_id = f"{combination_name}_obs{observation_count}_{truth_index:04d}"
                 synthetic_case = generate_synthetic_multidose_profile_case(
                     config=config,
                     true_params=true_params,
                     xi_obs=xi_obs,
-                    dose_ratios=dose_ratios,
+                    dose_ratios=case_dose_ratios,
                     sigma_noise=sigma_noise,
                     AR=AR,
                     physics_grid_size=physics_grid_size,
@@ -305,7 +368,7 @@ def build_synthetic_validation_cases(
                         "parameter_combination": combination_name,
                         "active_parameters": ",".join(resolved_param_names),
                         "observation_count": observation_count,
-                        "dose_ratios": ",".join(f"{value:.6g}" for value in dose_ratios),
+                        "dose_ratios": ",".join(f"{value:.6g}" for value in case_dose_ratios),
                         "truth_index": truth_index,
                         **base_metadata,
                     },
@@ -352,7 +415,8 @@ def sample_log_uniform_parameters(
 
     Creates n_cases parameter dictionaries by sampling each parameter
     uniformly in log10-space within specified bounds. Optionally applies
-    a constraint function to filter invalid cases.
+    a constraint function to filter invalid cases. Uses specialized samplers
+    for d0 and s_CVD to ensure physically reasonable parameter ranges.
 
     Parameters
     ----------
@@ -386,7 +450,21 @@ def sample_log_uniform_parameters(
     while len(cases) < n_cases:
         case = {}
         for name, (lo, hi) in bounds.items():
-            case[name] = float(10 ** rng.uniform(np.log10(lo), np.log10(hi)))
+            if name == "d0" and "s0" in bounds:
+                # d0 will be sampled after s0 using d0_sampler
+                continue
+            elif name == "s_CVD" and "s0" in bounds:
+                # s_CVD will be sampled after s0 using CVD_sampler
+                continue
+            else:
+                case[name] = float(10 ** rng.uniform(np.log10(lo), np.log10(hi)))
+
+        # Now apply specialized samplers for constrained parameters
+        if "d0" in bounds and "s0" in case:
+            case["d0"] = d0_sampler(case["s0"], rng)
+        if "s_CVD" in bounds and "s0" in case:
+            case["s_CVD"] = CVD_sampler(case["s0"], rng)
+
         if constraint is not None and not bool(constraint(case)):
             continue
         cases.append(case)
@@ -671,7 +749,10 @@ def run_parallel_validation(
                         writer = csv.DictWriter(handle, fieldnames=fieldnames)
                         writer.writeheader()
                         writer.writerows(
-                            [{key: _coerce_csv_value(value) for key, value in entry.items()} for entry in rows]
+                            [
+                                {key: _coerce_csv_value(value) for key, value in entry.items()}
+                                for entry in rows
+                            ]
                         )
                         rewrote_file = True
                     elif writer is None:
@@ -681,7 +762,9 @@ def run_parallel_validation(
                     if writer is None:
                         writer = csv.DictWriter(handle, fieldnames=fieldnames)
                     if not rewrote_file:
-                        writer.writerow({key: _coerce_csv_value(value) for key, value in row.items()})
+                        writer.writerow(
+                            {key: _coerce_csv_value(value) for key, value in row.items()}
+                        )
                     handle.flush()
 
                 if progress:
@@ -841,7 +924,9 @@ def run_synthetic_validation_sweep(
         )
         parent_tracker.log_dict(
             {
-                "parameter_combinations": [parameter_combination_name(item) for item in parameter_combinations],
+                "parameter_combinations": [
+                    parameter_combination_name(item) for item in parameter_combinations
+                ],
                 "observation_counts": list(observation_counts),
                 "bounds": dict(bounds),
                 "metadata": dict(metadata or {}),
