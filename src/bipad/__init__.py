@@ -13,7 +13,11 @@ from bipad.batch import (
     summarize_inference_row,
     summarize_validation_sweep,
 )
-from bipad.constraints import constraint_s0_gt_d0, constraint_s0_gt_s_cvd, default_physical_constraint
+from bipad.constraints import (
+    constraint_s0_gt_d0,
+    constraint_s0_gt_s_cvd,
+    default_physical_constraint,
+)
 from bipad.likelihoods import GaussianObservation, ProfileObservation
 from bipad.mcmc import (
     compute_bic,
@@ -111,6 +115,7 @@ __all__ = [
     "log_posterior_vectorized",
     "log_prior_vectorized",
     "make_config",
+    "make_parameter_combination_config",
     "observation_count",
     "paired_profile_observations",
     "parse_parameter_combination",
@@ -123,15 +128,14 @@ __all__ = [
     "plot_profile_observations",
     "plot_truth_vs_estimate",
     "promote_best_checkpoint",
-    "make_parameter_combination_config",
     "register_model_instance",
     "register_model_spec",
     "resolve_parameter_batch",
     "run_inference_case",
     "run_mcmc",
     "run_parallel_validation",
-    "run_synthetic_validation_sweep",
     "run_surrogate_sweep",
+    "run_synthetic_validation_sweep",
     "run_thermal_bic_comparison",
     "sample_log_uniform_parameters",
     "single_profile_observation",
