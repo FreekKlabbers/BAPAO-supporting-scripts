@@ -36,7 +36,7 @@ from bipad.utils import uniform_log_sample
 
 DEFAULT_VALIDATION_BOUNDS: dict[str, tuple[float, float]] = {
     "s0": (1e-6, 1e-2),
-    "k": (1e-6, 1e18), # needs to be large enough to cover the doses sampled for all cases
+    "k": (1e-6, 1e18),  # needs to be large enough to cover the doses sampled for all cases
     "r": (1e-6, 1e-2),
     "d0": (1e-8, 1e-5),
     "s_CVD": (1e-8, 1e-6),
@@ -353,7 +353,7 @@ def build_synthetic_validation_cases(
                             true_params["s0"], true_params["r"], case_rng
                         )
                     # Scale the dose ratios by the base dose
-                elif "s0" in true_params and "s_CVD" not in true_params and "r" not in true_params:
+                elif "s0" in true_params and "r" not in true_params:
                     # Thermal case (base case with only s0, k)
                     base_dose = thermal_dose_sampler(case_rng)
 

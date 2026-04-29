@@ -388,7 +388,7 @@ def train_surrogate(
     patience_counter = 0
     best_checkpoint = checkpoint_dir / f"{run_name}_best.weights.h5"
 
-    lr_schedule = keras.optimizers.schedules.ExponentialDecay(lr, 10_000, 0.9)
+    lr_schedule = keras.optimizers.schedules.ExponentialDecay(lr, 5_000, 0.5)
     optimizer = keras.optimizers.Adam(learning_rate=lr_schedule)
 
     @tf.function
@@ -759,9 +759,7 @@ def _settings_key(param_name: str) -> str:
     return DATASET_PARAMETER_MAP.get(param_name, param_name)
 
 
-def _resolve_dataset_paths(
-    data_dir: Path, dataset_kind: str, dataset_name: str
-) ->  Path:
+def _resolve_dataset_paths(data_dir: Path, dataset_kind: str, dataset_name: str) -> Path:
     results_path = data_dir / f"{dataset_kind}_results_{dataset_name}.pkl"
     if not results_path.exists():
         raise FileNotFoundError(f"Results pickle not found: {results_path}")
