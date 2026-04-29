@@ -556,7 +556,7 @@ def run_mcmc(
             args=(config, model, observations_list),
             vectorize=True,
         )
-        sampler.run_mcmc(p0, nsteps, progress=True)
+        sampler.run_mcmc(p0, nsteps, progress=False) # can set to True for progress bar
 
         burn = int(burn_frac * nsteps)
         try:
