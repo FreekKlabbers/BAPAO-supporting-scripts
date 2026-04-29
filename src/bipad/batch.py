@@ -320,18 +320,25 @@ def build_synthetic_validation_cases(
         resolved_param_names = resolve_config_param_names(config)
         for truth_index, true_params in enumerate(truths):
             for observation_count in observation_counts:
-                dose_ratios = (
-                    tuple(float(value) for value in dose_ratios_by_count[observation_count])
-                    if dose_ratios_by_count is not None
-                    and observation_count in dose_ratios_by_count
-                    else default_dose_ratios(
-                        observation_count,
-                        max_dose_ratio=max_dose_ratio,
+                if dose_ratios_by_count is not None and observation_count in dose_ratios_by_count:
+                    temp_ratios = tuple(
+                        float(value) for value in dose_ratios_by_count[observation_count]
                     )
-                )
+                else:
+                    if "r" not in true_params:
+                        max_ratio = 2
+                        temp_ratios = default_dose_ratios(
+                            observation_count, max_dose_ratio=max_ratio
+                        )
+                    elif "r" in true_params:
+                        max_ratio = recombination_dose_sampler(true_params["r"])
+                        temp_ratios = default_dose_ratios(
+                            observation_count, max_dose_ratio=max_ratio
+                        )
+
+                dose_ratios = temp_ratios
 
                 # Apply dose sampler based on active parameters
-                case_dose_ratios = list(dose_ratios)
                 case_rng_seed = int(rng.integers(0, 2**31 - 1))
                 case_rng = np.random.default_rng(case_rng_seed)
 
@@ -346,11 +353,11 @@ def build_synthetic_validation_cases(
                             true_params["s0"], true_params["r"], case_rng
                         )
                     # Scale the dose ratios by the base dose
-                    case_dose_ratios = [base_dose * ratio for ratio in case_dose_ratios]
                 elif "s0" in true_params and "s_CVD" not in true_params and "r" not in true_params:
                     # Thermal case (base case with only s0, k)
                     base_dose = thermal_dose_sampler(case_rng)
-                    case_dose_ratios = [base_dose * ratio for ratio in case_dose_ratios]
+
+                true_params["k"] = base_dose
 
                 case_seed = case_rng_seed
                 case_id = f"{combination_name}_obs{observation_count}_{truth_index:04d}"
@@ -358,7 +365,7 @@ def build_synthetic_validation_cases(
                     config=config,
                     true_params=true_params,
                     xi_obs=xi_obs,
-                    dose_ratios=case_dose_ratios,
+                    dose_ratios=dose_ratios,
                     sigma_noise=sigma_noise,
                     AR=AR,
                     physics_grid_size=physics_grid_size,
@@ -368,7 +375,7 @@ def build_synthetic_validation_cases(
                         "parameter_combination": combination_name,
                         "active_parameters": ",".join(resolved_param_names),
                         "observation_count": observation_count,
-                        "dose_ratios": ",".join(f"{value:.6g}" for value in case_dose_ratios),
+                        "dose_ratios": ",".join(f"{value:.6g}" for value in dose_ratios),
                         "truth_index": truth_index,
                         **base_metadata,
                     },
@@ -455,6 +462,9 @@ def sample_log_uniform_parameters(
                 continue
             elif name == "s_CVD" and "s0" in bounds:
                 # s_CVD will be sampled after s0 using CVD_sampler
+                continue
+            elif name == "k" and "s0" in bounds:
+                # k will be sampled after s0 using k_sampler
                 continue
             else:
                 case[name] = float(10 ** rng.uniform(np.log10(lo), np.log10(hi)))
@@ -544,12 +554,12 @@ def summarize_inference_row(
         if posterior_std is not None:
             std_value = float(posterior_std[index])  # type: ignore[index]
             row[f"{name}_std"] = std_value
-            row[f"{name}_rel_std_%"] = std_value / max(float(estimate), 1e-12) * 100.0
+            row[f"{name}_rel_std_per"] = std_value / max(float(estimate), 1e-12) * 100.0
         if true_params is not None and name in true_params:
             truth = float(true_params[name])
             row[f"{name}_true"] = truth
             row[f"{name}_abs_err"] = abs(float(estimate) - truth)
-            row[f"{name}_rel_err_%"] = abs(float(estimate) - truth) / max(truth, 1e-12) * 100.0
+            row[f"{name}_rel_err_per"] = abs(float(estimate) - truth) / max(truth, 1e-12) * 100.0
 
     if true_params is not None:
         for name, truth in true_params.items():
@@ -806,7 +816,7 @@ def summarize_validation_sweep(rows: Sequence[Mapping[str, object]]) -> dict[str
                 key
                 for entry in entries
                 for key in entry.keys()
-                if isinstance(key, str) and key.endswith("_rel_err_%")
+                if isinstance(key, str) and key.endswith("_rel_err_per")
             }
         )
         for key in rel_err_keys:
