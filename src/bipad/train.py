@@ -54,7 +54,7 @@ DATASET_RESULTS_SUFFIX = "_results_"
 DATASET_SETTINGS_SUFFIX = "_settings_"
 
 # for default data directory and to resolve dataset paths
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
@@ -82,9 +82,7 @@ class DatasetPair:
 @dataclass
 class CurriculumGroup:
     name: str  # e.g. "base"
-    full_settings: Path
     full_results: Path
-    dynamic_settings: Path
     dynamic_results: Path
     active_param_names: tuple[str, ...]
     model_columns: tuple[str, ...]
@@ -95,24 +93,17 @@ class SurrogatePickleDataset:
 
     def __init__(
         self,
-        settings_path: Path | str,
         results_path: Path | str,
         model_columns: Sequence[str],
         seed: int | None = None,
         indices: Sequence[int] | None = None,
     ):
-        self.settings_path = Path(settings_path)
         self.results_path = Path(results_path)
-        self.settings = self._load_pickle(self.settings_path)
         self.results = self._load_pickle(self.results_path)
-        if len(self.settings) != len(self.results):
-            raise ValueError(
-                f"Settings file has {len(self.settings)} entries but results file has {len(self.results)}."
-            )
 
         self.model_columns = tuple(model_columns)
         self.active_param_names = canonicalize_param_names(self.model_columns)
-        total_indices = np.arange(len(self.settings), dtype=np.int64)
+        total_indices = np.arange(len(self.results), dtype=np.int64)
         self.indices = np.asarray(indices, dtype=np.int64) if indices is not None else total_indices
         self.num = len(self.indices)
         self._rng = np.random.default_rng(seed)
@@ -131,7 +122,6 @@ class SurrogatePickleDataset:
     @classmethod
     def split(
         cls,
-        settings_path: Path | str,
         results_path: Path | str,
         model_columns: Sequence[str],
         *,
@@ -148,7 +138,7 @@ class SurrogatePickleDataset:
         partitioning according to the specified fractions.
         """
 
-        total = cls(settings_path, results_path, model_columns, seed=seed)
+        total = cls(results_path, model_columns, seed=seed)
         if train_fraction < 0 or validation_fraction < 0 or test_fraction < 0:
             raise ValueError("Split fractions must be non-negative.")
         total_ratio = train_fraction + validation_fraction + test_fraction
@@ -180,9 +170,9 @@ class SurrogatePickleDataset:
         test_indices = indices[n_train + n_val :]
 
         return (
-            cls(settings_path, results_path, model_columns, seed=seed, indices=train_indices),
-            cls(settings_path, results_path, model_columns, seed=seed, indices=val_indices),
-            cls(settings_path, results_path, model_columns, seed=seed, indices=test_indices),
+            cls(results_path, model_columns, seed=seed, indices=train_indices),
+            cls(results_path, model_columns, seed=seed, indices=val_indices),
+            cls(results_path, model_columns, seed=seed, indices=test_indices),
         )
 
     def sample_data_batch(self, batch_size: int) -> list[tf.Tensor]:
@@ -197,7 +187,6 @@ class SurrogatePickleDataset:
 
         for _ in range(batch_size):
             idx = int(self._rng.choice(self.indices))
-            setting = self.settings[idx]
             result = self.results[idx]
 
             dose = result[0]["k"]
@@ -212,7 +201,7 @@ class SurrogatePickleDataset:
 
             for name in param_batches:
                 param_name = self._settings_key(name)
-                param_batches[name].append([float(setting.get(param_name, 0.0))])
+                param_batches[name].append([float(result[0].get(param_name, 0.0))])
 
         batch_tensors = [
             tf.constant(xi_batch, tf.float32),
@@ -263,7 +252,7 @@ def get_data_loss(model, batch, training=True, weight_decay=0.0):
 
     preds = model(inputs, training=training)
 
-    #Cast both to float32 for high-precision loss calculation
+    # Cast both to float32 for high-precision loss calculation
     preds = tf.cast(preds, tf.float32)
     targets = tf.cast(targets, tf.float32)
 
@@ -336,9 +325,7 @@ def evaluate_dataset(
 
 
 def train_surrogate(
-    full_settings_path: Path | str,
     full_results_path: Path | str,
-    dynamic_settings_path: Path | str,
     dynamic_results_path: Path | str,
     model_columns: Sequence[str],
     *,
@@ -369,7 +356,6 @@ def train_surrogate(
 
     train_fraction = 1.0 - validation_fraction - test_fraction
     full_train, _, _ = SurrogatePickleDataset.split(
-        full_settings_path,
         full_results_path,
         model_columns,
         train_fraction=train_fraction,
@@ -380,7 +366,6 @@ def train_surrogate(
 
     # We use the dynamic dataset for validation and testing, as that is the true target domain
     dynamic_train, dynamic_val, dynamic_test = SurrogatePickleDataset.split(
-        dynamic_settings_path,
         dynamic_results_path,
         model_columns,
         train_fraction=train_fraction,
@@ -423,7 +408,6 @@ def train_surrogate(
     with tracker:
         tracker.log_params(
             {
-                "settings_path": str(dynamic_settings_path),
                 "results_path": str(dynamic_results_path),
                 "model_columns": ",".join(dynamic_train.model_columns),
                 "batch_size": batch_size,
@@ -612,28 +596,20 @@ def discover_curriculum_groups(data_dir: Path | str) -> list[CurriculumGroup]:
         if name.startswith("full_results_"):
             config = name.split("full_results_", 1)[1][:-4]
             groups.setdefault(config, {})["full_results"] = file_path
-        elif name.startswith("full_settings_"):
-            config = name.split("full_settings_", 1)[1][:-4]
-            groups.setdefault(config, {})["full_settings"] = file_path
         elif name.startswith("dynamic_results_"):
             config = name.split("dynamic_results_", 1)[1][:-4]
             groups.setdefault(config, {})["dynamic_results"] = file_path
-        elif name.startswith("dynamic_settings_"):
-            config = name.split("dynamic_settings_", 1)[1][:-4]
-            groups.setdefault(config, {})["dynamic_settings"] = file_path
 
     curriculum_groups = []
     for config_name, paths in groups.items():
-        # Only yield groups that have all 4 required files
-        if len(paths) == 4:
+        # Only yield groups that have all 2 required files
+        if len(paths) == 2:
             active_param_names = _active_params_from_dataset_name(config_name)
             model_columns = model_columns_for(active_param_names)
             curriculum_groups.append(
                 CurriculumGroup(
                     name=config_name,
-                    full_settings=paths["full_settings"],
                     full_results=paths["full_results"],
-                    dynamic_settings=paths["dynamic_settings"],
                     dynamic_results=paths["dynamic_results"],
                     active_param_names=active_param_names,
                     model_columns=model_columns,
@@ -738,9 +714,7 @@ def run_surrogate_sweep(
                 print(f"Starting training for {child_run_name}")
 
                 result = train_surrogate(
-                    full_settings_path=group.full_settings,
                     full_results_path=group.full_results,
-                    dynamic_settings_path=group.dynamic_settings,
                     dynamic_results_path=group.dynamic_results,
                     model_columns=group.model_columns,
                     batch_size=config["batch_size"],
@@ -787,14 +761,11 @@ def _settings_key(param_name: str) -> str:
 
 def _resolve_dataset_paths(
     data_dir: Path, dataset_kind: str, dataset_name: str
-) -> tuple[Path, Path]:
-    settings_path = data_dir / f"{dataset_kind}_settings_{dataset_name}.pkl"
+) ->  Path:
     results_path = data_dir / f"{dataset_kind}_results_{dataset_name}.pkl"
-    if not settings_path.exists():
-        raise FileNotFoundError(f"Settings pickle not found: {settings_path}")
     if not results_path.exists():
         raise FileNotFoundError(f"Results pickle not found: {results_path}")
-    return settings_path, results_path
+    return results_path
 
 
 def _parameter_summary(params: dict[str, float]) -> str:
@@ -806,7 +777,6 @@ def _parameter_summary(params: dict[str, float]) -> str:
 
 
 def _build_scan_figure(
-    settings: list[dict[str, Any]],
     results: list[Any],
     *,
     active_param_names: tuple[str, ...],
@@ -814,8 +784,6 @@ def _build_scan_figure(
     seed: int,
     dataset_label: str,
 ):
-    if not settings:
-        raise ValueError("The selected settings file is empty.")
     if not results:
         raise ValueError("The selected results file is empty.")
 
@@ -837,9 +805,8 @@ def _build_scan_figure(
 
     for plot_idx in range(n_plots):
         axis = flat_axes[plot_idx]
-        sample_idx = int(rng.integers(len(settings)))
+        sample_idx = int(rng.integers(len(results)))
         result = results[sample_idx]
-        setting = settings[sample_idx]
 
         doses = result[0]["k"]
         xi = result[1]["xi"]
@@ -860,7 +827,7 @@ def _build_scan_figure(
         for name in active_param_names:
             if name == "k":
                 continue
-            params[name] = float(setting[_settings_key(name)])
+            params[name] = float(result[0][_settings_key(name)])
 
         _, theta_pred = surrogate.evaluate(xi=xi, **params)
         theta_pred = np.asarray(theta_pred, dtype=float).reshape(-1)
@@ -907,22 +874,14 @@ def _build_scan_figure(
 
 
 def plot_surrogate_scan(dataset_name: str):
-    settings_path, results_path = _resolve_dataset_paths(
+    results_path = _resolve_dataset_paths(
         REPO_ROOT / "data" / "surrogate_dataset", "dynamic", dataset_name
     )
-
-    settings = SurrogatePickleDataset._load_pickle(settings_path)
     results = SurrogatePickleDataset._load_pickle(results_path)
-
-    if len(settings) != len(results):
-        raise ValueError(
-            f"Settings file has {len(settings)} entries but results file has {len(results)}."
-        )
 
     active_param_names = _active_params_from_dataset_name(dataset_name)
     dataset_label = f"dynamic_{dataset_name} ({', '.join(active_param_names)})"
     fig, mses = _build_scan_figure(
-        settings,
         results,
         active_param_names=active_param_names,
         n_plots=12,

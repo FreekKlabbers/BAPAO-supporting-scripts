@@ -104,16 +104,13 @@ def save_surrogate_results(
     output_dir: Path | str,
     name: str,
     results: list[object],
-    settings_list: list[dict[str, float]],
     str_identifyer: str = "dynamic",
-) -> tuple[Path, Path]:
+) -> Path:
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     results_path = output_dir / f"{str_identifyer}_results_{name}.pkl"
-    settings_path = output_dir / f"{str_identifyer}_settings_{name}.pkl"
 
     add_and_dump(results_path, results)
-    add_and_dump(settings_path, settings_list)
 
-    return results_path, settings_path
+    return results_path

@@ -93,6 +93,15 @@ def make_dynamic_k_cvd_sampler(rng: np.random.Generator, settings: dict[str, flo
     return 8 * 1e-7 / settings["s0_CVD"] * 10 ** rng.uniform(1e-1, 1e0)
 
 
+def reject_all_extreme_samples(results):
+    # reject samples with extreme theta values
+    for i, result in enumerate(results):
+        if max(result[1]["theta"]) > 10:
+            results.pop(i)
+            print("removed max theta:", max(result[1]["theta"]))
+    return results
+
+
 def main():
     args = parse_args()
 
@@ -136,11 +145,11 @@ def main():
 
     start_time = perf_counter()
     dynamic_results = sim.run_transient_parallel(dynamic_settings, num_workers=args.num_workers)
+    dynamic_results = reject_all_extreme_samples(dynamic_results)
     save_surrogate_results(
         output_dir,
         activation_name(activation_dict),
         dynamic_results,
-        dynamic_settings,
         str_identifyer="dynamic",  # type: ignore
     )
     print(f"Dynamic dataset completed in {perf_counter() - start_time:.2f} seconds.\n")
@@ -158,11 +167,11 @@ def main():
 
     start_time = perf_counter()
     full_results = sim.run_transient_parallel(full_settings, num_workers=args.num_workers)
+    full_results = reject_all_extreme_samples(full_results)
     save_surrogate_results(
         output_dir,
         activation_name(activation_dict),
         full_results,
-        full_settings,
         str_identifyer="full",  # type: ignore
     )
     print(f"Full dataset completed in {perf_counter() - start_time:.2f} seconds.")

@@ -155,11 +155,11 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def _find_single_pair(data_dir: Path, dataset_name: str) -> tuple[Path, Path]:
+def _find_single_pair(data_dir: Path, dataset_name: str) ->  Path:
     groups = discover_curriculum_groups(data_dir)
     for pair in groups:
         if pair.name == dataset_name:
-            return pair.dynamic_settings, pair.dynamic_results
+            return pair.dynamic_results
     raise ValueError(f"No dataset found for name '{dataset_name}' in {data_dir}")
 
 
@@ -212,18 +212,16 @@ def main() -> None:
         print(json.dumps(summary, indent=2))
         return
 
-    if args.settings_path and args.results_path:
-        settings_path = Path(args.settings_path)
-        results_path = Path(args.results_path)
+
     elif args.dataset_name:
-        settings_path, results_path = _find_single_pair(data_dir, args.dataset_name)
+        results_path = _find_single_pair(data_dir, args.dataset_name)
     else:
         raise ValueError(
             "Either --run-all or a single dataset must be specified via --dataset-name "
             "or explicit --settings-path/--results-path."
         )
 
-    active_dataset_name = settings_path.stem.split("_settings_")[-1]
+    active_dataset_name = results_path.stem.split("_results_")[-1]
     print(f"Training single model for dataset '{active_dataset_name}'")
     groups = discover_curriculum_groups(data_dir)
 
@@ -234,9 +232,7 @@ def main() -> None:
             break
 
     result = train_surrogate(
-        full_settings_path=group.full_settings,
         full_results_path=group.full_results,
-        dynamic_settings_path=group.dynamic_settings,
         dynamic_results_path=group.dynamic_results,
         model_columns=group.model_columns,
         batch_size=args.batch_size,

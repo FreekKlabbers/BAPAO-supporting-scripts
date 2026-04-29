@@ -97,21 +97,14 @@ def main() -> None:
     if args.n_plots <= 0:
         raise ValueError("--n-plots must be a positive integer.")
 
-    settings_path, results_path = _resolve_dataset_paths(
+    results_path = _resolve_dataset_paths(
         args.data_dir, args.dataset_kind, args.dataset_name
     )
-    settings = SurrogatePickleDataset._load_pickle(settings_path)
     results = SurrogatePickleDataset._load_pickle(results_path)
-
-    if len(settings) != len(results):
-        raise ValueError(
-            f"Settings file has {len(settings)} entries but results file has {len(results)}."
-        )
 
     active_param_names = _active_params_from_dataset_name(args.dataset_name)
     dataset_label = f"{args.dataset_kind}_{args.dataset_name} ({', '.join(active_param_names)})"
     fig, mses = _build_scan_figure(
-        settings,
         results,
         active_param_names=active_param_names,
         n_plots=args.n_plots,

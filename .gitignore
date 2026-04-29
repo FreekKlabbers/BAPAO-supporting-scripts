@@ -18,3 +18,5 @@ logs/
 commands.txt
 mlflow.db
 run.log
+
+temp_scripts/
