@@ -5,7 +5,13 @@ from collections.abc import Sequence
 import keras
 import tensorflow as tf
 
-tf.keras.mixed_precision.set_global_policy('mixed_float16')
+# very compute expensive, but does allow CVD models to train without NaN loss values.
+# They have very large ranges thus require the extra precision to avoid underflow/overflow issues during training.
+# TODO: Normalise the input parameters to avoid this requirement and speed up training.
+# tf.keras.mixed_precision.set_global_policy("float64")
+
+tf.keras.mixed_precision.set_global_policy("mixed_float16")
+
 
 def build_parameterized_dnn(
     model_columns: Sequence[str],
@@ -18,6 +24,9 @@ def build_parameterized_dnn(
             self.model_columns = tuple(model_columns)
             self.width = width
             self.depth = depth
+
+            # self.input_scaler = keras.layers.Normalization(axis=-1, name="input_scaler")
+
             self.hidden = [
                 keras.layers.Dense(
                     width,
@@ -27,13 +36,14 @@ def build_parameterized_dnn(
                 )
                 for idx in range(depth)
             ]
+
+            #  Force float32 on the output layer for mixed_precision stability
             self.out = keras.layers.Dense(
                 1,
                 name="out",
                 kernel_initializer="zeros",
                 bias_initializer=keras.initializers.Constant(0.5),
-                # kernel_initializer="he_normal",
-                # bias_initializer="zeros",
+                dtype="float32",
             )
 
         def call(self, inputs):
@@ -51,6 +61,8 @@ def build_parameterized_dnn(
                 features.append(extra_params_n)
 
             x = tf.concat(features, axis=1)
+            # x = self.input_scaler(x)
+
             for layer in self.hidden:
                 x = layer(x)
             return self.out(x)

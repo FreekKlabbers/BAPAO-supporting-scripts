@@ -263,10 +263,15 @@ def get_data_loss(model, batch, training=True, weight_decay=0.0):
 
     preds = model(inputs, training=training)
 
+    #Cast both to float32 for high-precision loss calculation
+    preds = tf.cast(preds, tf.float32)
+    targets = tf.cast(targets, tf.float32)
+
     loss = tf.reduce_mean(tf.square(preds - targets))
 
     if weight_decay > 0:
-        loss += weight_decay * tf.add_n([tf.nn.l2_loss(v) for v in model.trainable_variables])
+        reg_loss = tf.add_n([tf.nn.l2_loss(v) for v in model.trainable_variables])
+        loss += tf.cast(weight_decay, tf.float32) * tf.cast(reg_loss, tf.float32)
 
     return loss
 
