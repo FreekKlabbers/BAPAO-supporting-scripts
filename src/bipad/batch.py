@@ -36,10 +36,10 @@ from bipad.utils import uniform_log_sample
 
 DEFAULT_VALIDATION_BOUNDS: dict[str, tuple[float, float]] = {
     "s0": (1e-6, 1e-2),
-    "k": (1e-3, 1e1),
-    "r": (1e-8, 1e-2),
-    "d0": (1e-8, 1e-3),
-    "s_CVD": (1e-8, 1e-3),
+    "k": (1e-6, 1e18), # needs to be large enough to cover the doses sampled for all cases
+    "r": (1e-6, 1e-2),
+    "d0": (1e-8, 1e-5),
+    "s_CVD": (1e-8, 1e-6),
 }
 
 
