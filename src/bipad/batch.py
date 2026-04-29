@@ -320,15 +320,23 @@ def build_synthetic_validation_cases(
         resolved_param_names = resolve_config_param_names(config)
         for truth_index, true_params in enumerate(truths):
             for observation_count in observation_counts:
-                dose_ratios = (
-                    tuple(float(value) for value in dose_ratios_by_count[observation_count])
-                    if dose_ratios_by_count is not None
-                    and observation_count in dose_ratios_by_count
-                    else default_dose_ratios(
-                        observation_count,
-                        max_dose_ratio=max_dose_ratio,
+                if dose_ratios_by_count is not None and observation_count in dose_ratios_by_count:
+                    temp_ratios = tuple(
+                        float(value) for value in dose_ratios_by_count[observation_count]
                     )
-                )
+                else:
+                    if "r" not in true_params:
+                        max_ratio = 2
+                        temp_ratios = default_dose_ratios(
+                            observation_count, max_dose_ratio=max_ratio
+                        )
+                    elif "r" in true_params:
+                        max_ratio = recombination_dose_sampler(true_params["r"])
+                        temp_ratios = default_dose_ratios(
+                            observation_count, max_dose_ratio=max_ratio
+                        )
+
+                dose_ratios = temp_ratios
 
                 # Apply dose sampler based on active parameters
                 case_rng_seed = int(rng.integers(0, 2**31 - 1))
