@@ -94,12 +94,15 @@ def make_dynamic_k_cvd_sampler(rng: np.random.Generator, settings: dict[str, flo
 
 
 def reject_all_extreme_samples(results):
-    # reject samples with extreme theta values
-    for i, result in enumerate(results):
-        if max(result[1]["theta"]) > 10:
-            results.pop(i)
-            print("removed max theta:", max(result[1]["theta"]))
-    return results
+    # Create a new list containing only samples where max theta <= 10
+    filtered_results = [res for res in results if max(res[1]["theta"]) <= 10]
+
+    # Optional: If you still need to print what was removed
+    removed_count = len(results) - len(filtered_results)
+    if removed_count > 0:
+        print(f"Removed {removed_count} samples with extreme theta values.")
+
+    return filtered_results
 
 
 def main():

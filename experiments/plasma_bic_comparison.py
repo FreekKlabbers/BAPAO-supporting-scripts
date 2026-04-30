@@ -298,7 +298,7 @@ def main():
     config_a = plasma_config(
         bounds={
             "s0": (1e-6, 1e-1),
-            "k": (1e-3, 1e2),
+            "k": (1e-6, 1e10),
             "r": (1e-6, 1e-1),
         }
     )
@@ -308,9 +308,9 @@ def main():
         names=["s0", "k", "r", "d0"],
         bounds={
             "s0": (1e-6, 1e-1),
-            "k": (1e-3, 1e2),
+            "k": (1e-6, 1e10),
             "r": (1e-6, 1e-1),
-            "d0": (1e-8, 1e-1),
+            "d0": (1e-8, 1e-5),
         },
         constraint=constraint_s0_gt_d0,
     )

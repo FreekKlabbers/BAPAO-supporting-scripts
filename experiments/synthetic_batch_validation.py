@@ -36,12 +36,13 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
+import contextlib
+
 from bipad import (
     DEFAULT_PARAMETER_COMBINATIONS,
     DEFAULT_VALIDATION_BOUNDS,
     run_synthetic_validation_sweep,
 )
-import contextlib
 
 
 def parse_args():
@@ -152,6 +153,10 @@ def main():
     args.artifact_tmp_dir.mkdir(parents=True, exist_ok=True)
 
     xi_obs = np.linspace(0.0, 1.0, args.num_points)
+    print(
+        f"Running synthetic validation sweep with {len(args.parameter_combinations)} parameter combinations, "
+        f"{args.n_cases} cases each, and observation counts {args.observation_counts})."
+    )
 
     result = run_synthetic_validation_sweep(
         parameter_combinations=args.parameter_combinations,
