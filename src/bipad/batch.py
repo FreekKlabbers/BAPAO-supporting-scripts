@@ -34,13 +34,25 @@ from bipad.synthetic import generate_synthetic_multidose_profile_case
 from bipad.tracking import MLflowTracker, NullTracker
 from bipad.utils import uniform_log_sample
 
-DEFAULT_VALIDATION_BOUNDS: dict[str, tuple[float, float]] = {
+# Thermal bounds (r is inactive): k range from main THERMAL_K_CONFIG (-5, 1) = (1e-5, 1e1)
+THERMAL_VALIDATION_BOUNDS: dict[str, tuple[float, float]] = {
     "s0": (1e-6, 1e-2),
-    "k": (1e-6, 1e18),  # needs to be large enough to cover the doses sampled for all cases
+    "k": (1e-5, 1e1),  # Main training range from THERMAL_K_CONFIG
+    "d0": (1e-8, 1e-5),
+    "s_CVD": (1e-8, 1e-6),
+}
+
+# Plasma bounds (r is active): k range from main PLASMA_K_CONFIG (-5, 30) = (1e-5, 1e30)
+PLASMA_VALIDATION_BOUNDS: dict[str, tuple[float, float]] = {
+    "s0": (1e-6, 1e-2),
+    "k": (1e-5, 1e30),  # Main training range from PLASMA_K_CONFIG
     "r": (1e-6, 1e-2),
     "d0": (1e-8, 1e-5),
     "s_CVD": (1e-8, 1e-6),
 }
+
+# Default bounds (for backwards compatibility)
+DEFAULT_VALIDATION_BOUNDS: dict[str, tuple[float, float]] = THERMAL_VALIDATION_BOUNDS
 
 
 # use to get a decent dose for all thermal cases
@@ -64,13 +76,13 @@ def plasma_CVD_sampler(s0_CVD, rng: np.random.Generator) -> float:
 # sets a physical max d0, such to keep in normal ranges
 def d0_sampler(s0, rng: np.random.Generator) -> float:
     """Sample a d0 value from a log-uniform distribution."""
-    return uniform_log_sample(1e-8, min(1e-3, s0), rng)
+    return uniform_log_sample(1e-8, min(1e-5, s0), rng)
 
 
 # sets a physical max s_CVD, such to keep in normal ranges
 def CVD_sampler(s0, rng: np.random.Generator) -> float:
     """Sample a CVD value from a log-uniform distribution."""
-    return uniform_log_sample(1e-8, min(1e-3, 0.1 * s0), rng)
+    return uniform_log_sample(1e-8, min(1e-6, 0.1 * s0), rng)
 
 
 # as r increases, the dose should increase exponentially to make sure there is
@@ -188,6 +200,31 @@ def parameter_combination_name(parameter_combination: str | Sequence[str]) -> st
     return "_".join(tokens)
 
 
+def _get_validation_bounds_for_combination(
+    parameter_combination: str | Sequence[str],
+) -> dict[str, tuple[float, float]]:
+    """Select appropriate validation bounds based on parameter combination.
+
+    Returns PLASMA_VALIDATION_BOUNDS if "r" is active (plasma case),
+    otherwise returns THERMAL_VALIDATION_BOUNDS.
+
+    Parameters
+    ----------
+    parameter_combination : str or Sequence[str]
+        The parameter combination to check.
+
+    Returns
+    -------
+    dict[str, tuple[float, float]]
+        The appropriate bounds dictionary.
+    """
+    active_names = parse_parameter_combination(parameter_combination)
+    if "r" in active_names:
+        return PLASMA_VALIDATION_BOUNDS
+    else:
+        return THERMAL_VALIDATION_BOUNDS
+
+
 def make_parameter_combination_config(
     parameter_combination: str | Sequence[str],
     bounds: Mapping[str, tuple[float, float]],
@@ -271,7 +308,7 @@ def _serialize_tracker_artifact(payload: Mapping[str, object]) -> dict[str, obje
 def build_synthetic_validation_cases(
     *,
     parameter_combinations: Sequence[str | Sequence[str]] = DEFAULT_PARAMETER_COMBINATIONS,
-    bounds: Mapping[str, tuple[float, float]] = DEFAULT_VALIDATION_BOUNDS,
+    bounds: Mapping[str, tuple[float, float]] | None = None,
     n_cases_per_configuration: int,
     xi_obs,
     sigma_noise: float | Sequence[float] | Sequence[Sequence[float]],
@@ -293,6 +330,14 @@ def build_synthetic_validation_cases(
     Each sampled truth is reused across every requested observation count for
     the same parameter combination, which makes identifiability comparisons
     between 1-, 2-, and 3-profile runs easier.
+
+    Notes
+    -----
+    If bounds is not provided, automatically selects PLASMA_VALIDATION_BOUNDS
+    or THERMAL_VALIDATION_BOUNDS based on whether "r" is active in each
+    parameter combination. This ensures k is bounded to (1e-5, 1e1) for
+    thermal cases and (1e-5, 1e30) for plasma cases, matching the surrogate
+    model training ranges.
     """
     rng = np.random.default_rng(random_state)
     base_metadata = dict(metadata or {})
@@ -301,13 +346,17 @@ def build_synthetic_validation_cases(
 
     for combination in parameter_combinations:
         combination_name = parameter_combination_name(combination)
+        # Select appropriate bounds based on parameter combination
+        combination_bounds = (
+            bounds if bounds is not None else _get_validation_bounds_for_combination(combination)
+        )
         config = make_parameter_combination_config(
             combination,
-            bounds,
+            combination_bounds,
             fixed_params=fixed_lookup.get(combination_name),
         )
         sample_bounds = {
-            name: bounds[name]
+            name: combination_bounds[name]
             for name in config["names"]  # type: ignore[index]
         }
         truths = sample_log_uniform_parameters(
@@ -318,6 +367,10 @@ def build_synthetic_validation_cases(
         )
 
         resolved_param_names = resolve_config_param_names(config)
+
+        ss = np.random.SeedSequence(random_state)
+        child_seeds = ss.spawn(len(truths))
+
         for truth_index, true_params in enumerate(truths):
             for observation_count in observation_counts:
                 if dose_ratios_by_count is not None and observation_count in dose_ratios_by_count:
@@ -339,8 +392,7 @@ def build_synthetic_validation_cases(
                 dose_ratios = temp_ratios
 
                 # Apply dose sampler based on active parameters
-                case_rng_seed = int(rng.integers(0, 2**31 - 1))
-                case_rng = np.random.default_rng(case_rng_seed)
+                case_rng = np.random.default_rng(child_seeds[truth_index])
 
                 # Determine which dose sampler to apply based on active parameters
                 if "r" in true_params and "s0" in true_params:
@@ -359,7 +411,7 @@ def build_synthetic_validation_cases(
 
                 true_params["k"] = base_dose
 
-                case_seed = case_rng_seed
+                case_seed = child_seeds[truth_index]
                 case_id = f"{combination_name}_obs{observation_count}_{truth_index:04d}"
                 synthetic_case = generate_synthetic_multidose_profile_case(
                     config=config,
@@ -550,6 +602,10 @@ def summarize_inference_row(
     for index, name in enumerate(results.get("parameter_names", config["names"])):  # type: ignore[index]
         estimate = results["map"][index]  # type: ignore[index]
         row[f"{name}_map"] = float(estimate)
+
+        MLE = results.get("mle")
+        row[f"{name}_mle"] = float(MLE)
+
         posterior_std = results.get("posterior_std")
         if posterior_std is not None:
             std_value = float(posterior_std[index])  # type: ignore[index]
@@ -851,7 +907,7 @@ def summarize_validation_sweep(rows: Sequence[Mapping[str, object]]) -> dict[str
 def run_synthetic_validation_sweep(
     *,
     parameter_combinations: Sequence[str | Sequence[str]] = DEFAULT_PARAMETER_COMBINATIONS,
-    bounds: Mapping[str, tuple[float, float]] = DEFAULT_VALIDATION_BOUNDS,
+    bounds: Mapping[str, tuple[float, float]] | None = None,
     n_cases_per_configuration: int,
     xi_obs,
     sigma_noise: float | Sequence[float] | Sequence[Sequence[float]],
@@ -875,7 +931,15 @@ def run_synthetic_validation_sweep(
     random_state=None,
     metadata: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
-    """Run a full synthetic validation sweep and optionally log it to MLflow."""
+    """Run a full synthetic validation sweep and optionally log it to MLflow.
+
+    Parameters
+    ----------
+    bounds : Mapping[str, tuple[float, float]], optional
+        Custom bounds to override automatic selection. If None (default),
+        automatically selects PLASMA_VALIDATION_BOUNDS or THERMAL_VALIDATION_BOUNDS
+        based on whether "r" is active in each parameter combination.
+    """
     if tracking_uri is not None and not skip_mlflow:
         import mlflow
 
@@ -938,7 +1002,7 @@ def run_synthetic_validation_sweep(
                     parameter_combination_name(item) for item in parameter_combinations
                 ],
                 "observation_counts": list(observation_counts),
-                "bounds": dict(bounds),
+                "bounds": dict(bounds) if bounds is not None else "auto-selected per combination",
                 "metadata": dict(metadata or {}),
             },
             "synthetic_validation_config.json",

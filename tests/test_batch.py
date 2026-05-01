@@ -4,6 +4,7 @@ import numpy as np
 
 from bipad.batch import (
     DEFAULT_VALIDATION_BOUNDS,
+    PLASMA_VALIDATION_BOUNDS,
     build_synthetic_validation_cases,
     default_dose_ratios,
     make_parameter_combination_config,
@@ -15,8 +16,12 @@ from bipad.synthetic import generate_synthetic_multidose_profile_case
 
 class BatchFrameworkTests(unittest.TestCase):
     def test_parse_parameter_combination_accepts_user_and_dataset_styles(self):
-        self.assertEqual(parse_parameter_combination("r d0 s0_CVD"), ("s0", "k", "r", "d0", "s_CVD"))
-        self.assertEqual(parse_parameter_combination("r_d0_s0_CVD"), ("s0", "k", "r", "d0", "s_CVD"))
+        self.assertEqual(
+            parse_parameter_combination("r d0 s0_CVD"), ("s0", "k", "r", "d0", "s_CVD")
+        )
+        self.assertEqual(
+            parse_parameter_combination("r_d0_s0_CVD"), ("s0", "k", "r", "d0", "s_CVD")
+        )
         self.assertEqual(parse_parameter_combination(""), ("s0", "k"))
 
     def test_make_parameter_combination_config_adds_default_constraint(self):
@@ -31,7 +36,7 @@ class BatchFrameworkTests(unittest.TestCase):
         self.assertAlmostEqual(dose_ratios[-1], 9.0)
 
     def test_generate_synthetic_multidose_profile_case_supports_three_profiles(self):
-        config = make_parameter_combination_config("r", DEFAULT_VALIDATION_BOUNDS)
+        config = make_parameter_combination_config("r", PLASMA_VALIDATION_BOUNDS)
         case = generate_synthetic_multidose_profile_case(
             config=config,
             true_params={"s0": 1e-4, "k": 2e-1, "r": 1e-5},
@@ -53,7 +58,7 @@ class BatchFrameworkTests(unittest.TestCase):
     def test_generate_synthetic_case_uses_fixed_k_from_config(self):
         config = make_parameter_combination_config(
             "r",
-            DEFAULT_VALIDATION_BOUNDS,
+            PLASMA_VALIDATION_BOUNDS,
             fixed_params={"k": 5e-1},
         )
         case = generate_synthetic_multidose_profile_case(
@@ -72,7 +77,6 @@ class BatchFrameworkTests(unittest.TestCase):
     def test_build_synthetic_validation_cases_expands_counts_and_tracking(self):
         cases = build_synthetic_validation_cases(
             parameter_combinations=["", "r d0"],
-            bounds=DEFAULT_VALIDATION_BOUNDS,
             n_cases_per_configuration=2,
             xi_obs=np.linspace(0.0, 1.0, 6),
             sigma_noise=0.01,

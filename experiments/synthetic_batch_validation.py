@@ -40,7 +40,6 @@ import contextlib
 
 from bipad import (
     DEFAULT_PARAMETER_COMBINATIONS,
-    DEFAULT_VALIDATION_BOUNDS,
     run_synthetic_validation_sweep,
 )
 
@@ -160,7 +159,6 @@ def main():
 
     result = run_synthetic_validation_sweep(
         parameter_combinations=args.parameter_combinations,
-        bounds=DEFAULT_VALIDATION_BOUNDS,
         n_cases_per_configuration=args.n_cases,
         xi_obs=xi_obs,
         sigma_noise=args.sigma_noise,
