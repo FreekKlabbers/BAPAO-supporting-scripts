@@ -9,9 +9,9 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import time
 
 from bipad import (
-    PhysicsModel,
     build_surrogate,
     generate_synthetic_multidose_profile_case,
     make_config,
@@ -41,12 +41,12 @@ from bipad.likelihoods import ProfileObservation, coerce_likelihood_term
 #   8. ["s0", "k", "d0", "s_CVD", "r"]- Full model with all effects
 #
 # Try any combination you want - physics model will use available parameters
-PARAMETERS = ["s0", "k", "d0"]
+PARAMETERS = ["s0", "k"]
 
 # Parameter bounds for inference (only needed for parameters you're inferring)
 PARAM_BOUNDS = {
     "s0": (1e-6, 1e-1),
-    "k": (1e-6, 1e2),
+    "k": (1e-6, 1e12),
     "r": (1e-6, 1e-2),
     "d0": (1e-8, 1e-2),
     "s_CVD": (1e-6, 1e-1),
@@ -56,15 +56,15 @@ PARAM_BOUNDS = {
 # Define values for ALL possible parameters. Only the ones in PARAMETERS will be inferred,
 # but the physics model may need all of them.
 TRUE_PARAMS = {
-    "s0": 5.82e-06,  # Sticking coefficient
-    "k": 0.1178,  # Dose parameter
+    "s0": -5.999594756336463,  # Sticking coefficient
+    "k": 3.506705468860522,  # Dose parameter
     "r": 1e-40,  # Recombination coefficient (plasma)
-    "d0": 1e-06,  # Desorption coefficient (thermal with desorption)
+    "d0": 1e-60,  # Desorption coefficient (thermal with desorption)
     "s_CVD": 5e-50,  # CVD sticking (CVD processes)
 }
 
 # Number of observations to generate (1, 2, or 3)
-NUM_OBSERVATIONS = 2
+NUM_OBSERVATIONS = 1
 
 # Spatial observation points (normalized depth)
 XI_OBS = np.linspace(0.0, 1.0, 100)
@@ -80,6 +80,7 @@ NSTEPS = 3000  # Number of MCMC steps per walker
 
 # Output directory for plots and results
 OUTPUT_DIR = Path("output/mcmc_results")
+
 
 # ==============================================================================
 # SETUP: Create config and build surrogate model
@@ -121,6 +122,20 @@ print(f"  True parameter values: {TRUE_PARAMS}")
 # Build neural network surrogate model
 model = build_surrogate(config["names"])
 print("Surrogate model built successfully")
+
+
+params = {"s0": TRUE_PARAMS["s0"], "k": TRUE_PARAMS["k"]}
+#params = {"s0": 1e-4, "k": 1/8}
+_, theta_sur_model = model.evaluate(XI_OBS, **params)
+print(theta_sur_model)
+plt.plot(XI_OBS, theta_sur_model, label="Surrogate Model Test")
+plt.xlabel("Normalized Depth (xi)")
+plt.ylabel("Coverage (theta)")
+plt.title("Surrogate Model Evaluation with True Parameters")
+plt.legend()
+plt.savefig(OUTPUT_DIR / "00_surrogate_evaluation.png")
+plt.show()
+time.sleep(5)
 
 # ==============================================================================
 # DATA GENERATION: Create synthetic observations
@@ -174,6 +189,8 @@ else:
 for name, val in map_dict.items():
     true_val = TRUE_PARAMS.get(name, "N/A")
     print(f"  {name}: {val:.6e} (true: {true_val})")
+
+print("MLE (Maximum Likelihood Estimate):", results["mle"])
 print("=" * 60 + "\n")
 
 # ==============================================================================
@@ -182,14 +199,6 @@ print("=" * 60 + "\n")
 
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-# Plot 1: Posterior distributions (corner plot)
-print("Generating posterior distributions plot...")
-plot_pairwise_posteriors(
-    results=results,
-    truths=TRUE_PARAMS,
-    save_path=OUTPUT_DIR / "01_posteriors.png",
-    show_plot=False,
-)
 
 # Plot 2: MCMC chain traces
 print("Generating chain traces plot...")
@@ -234,22 +243,14 @@ if NUM_OBSERVATIONS >= 1:
         )
 
 
-# plot 6???
-phy_model = PhysicsModel(AR=1000)
-
-xi, theta_with_d0 = phy_model.evaluate(XI_OBS, **TRUE_PARAMS)
-xi, theta_without_d0 = phy_model.evaluate(
-    XI_OBS, **{p: TRUE_PARAMS[p] for p in TRUE_PARAMS if p != "d0"}
+# Plot 1: Posterior distributions (corner plot)
+print("Generating posterior distributions plot...")
+plot_pairwise_posteriors(
+    results=results,
+    truths=TRUE_PARAMS,
+    save_path=OUTPUT_DIR / "01_posteriors.png",
+    show_plot=False,
 )
-
-plt.plot(xi, theta_with_d0, label="With d0")
-plt.plot(xi, theta_without_d0, label="Without d0")
-plt.xlabel("Normalized Depth (xi)")
-plt.ylabel("Coverage (theta)")
-plt.title("Model Predictions with and without d0")
-plt.legend()
-plt.savefig(OUTPUT_DIR / "06_d0_comparison.png")
-plt.close()
 
 print(f"\n✓ All plots saved to: {OUTPUT_DIR}")
 print("\nPlot files generated:")
@@ -259,6 +260,8 @@ print("  03_profile_observations.png  - Observed profiles with model")
 print("  04_prediction_comparison.png - Predictions with credible intervals")
 print("  05_profile_fit.png           - Best fit to first observation")
 print("  06_d0_comparison.png         - Comparison with and without d0")
+
+
 # Save results summary
 results_file = OUTPUT_DIR / "mcmc_results.txt"
 with open(results_file, "w") as f:

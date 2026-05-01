@@ -115,6 +115,8 @@ def plot_pairwise_posteriors(
 
     n_params = samples.shape[1]
 
+    map_array = results["map"]
+
     # Adaptive visualization based on parameter count
     if n_params == 1:
         # Single parameter: histogram
@@ -133,6 +135,7 @@ def plot_pairwise_posteriors(
             samples,
             parameter_names,
             truths=truths,
+            map_array=map_array,
             bins=bins,
             save_path=save_path,
             show_plot=show_plot,
@@ -570,6 +573,7 @@ def plot_posterior_2d(
     parameter_names: Sequence[str],
     *,
     truths: Mapping[str, float] | None = None,
+    map_array: np.ndarray | None = None,
     bins: int = 120,
     save_path=None,
     show_plot: bool = True,
@@ -609,15 +613,21 @@ def plot_posterior_2d(
     log_y = log_samples[:, 1]
 
     # Find MAP (argmax of density approximation)
-    try:
-        kde = gaussian_kde(np.vstack([log_x, log_y]))
-        sample_points = np.vstack([log_x, log_y])
-        density_at_samples = kde(sample_points)
-        map_idx = np.argmax(density_at_samples)
-        map_log_x, map_log_y = log_x[map_idx], log_y[map_idx]
-    except Exception:
-        # Fallback if KDE fails
-        map_log_x, map_log_y = np.median(log_x), np.median(log_y)
+    if map_array is not None:
+        map_log_x, map_log_y = (
+            np.log10(np.maximum(map_array[0], 1e-12)),
+            np.log10(np.maximum(map_array[1], 1e-12)),
+        )
+    else:
+        try:
+            kde = gaussian_kde(np.vstack([log_x, log_y]))
+            sample_points = np.vstack([log_x, log_y])
+            density_at_samples = kde(sample_points)
+            map_idx = np.argmax(density_at_samples)
+            map_log_x, map_log_y = log_x[map_idx], log_y[map_idx]
+        except Exception:
+            # Fallback if KDE fails
+            map_log_x, map_log_y = np.median(log_x), np.median(log_y)
 
     # Construct grid for KDE visualization
     def get_padded_lims(data):

@@ -239,6 +239,10 @@ class DoseBasedContinuumUnified:
             # CVD (Implicit Euler - prevents negative oscillation on desorption)
             h_cvd = (h_cvd + dose_step * beta * n) / (1.0 + dose_step * delta)
 
+            # keep both in the physically meaningful range.
+            theta_ald = np.clip(theta_ald, 0.0, 1.0)
+            h_cvd = np.clip(h_cvd, 0.0, np.inf)
+
             current_dose += dose_step
 
         # Store results

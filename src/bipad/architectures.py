@@ -58,7 +58,8 @@ def build_parameterized_dnn(
 
             if inputs.shape[1] > 2:
                 extra_params = inputs[:, 2:]
-                extra_params_n = (tf.math.log(extra_params + 1e-10) + 11.5) / 5.0
+                safe_params = tf.maximum(extra_params, 1e-10)
+                extra_params_n = (tf.math.log(safe_params) + 11.5) / 5.0
                 features.append(extra_params_n)
 
             x = tf.concat(features, axis=1)
