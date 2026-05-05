@@ -603,8 +603,8 @@ def summarize_inference_row(
         estimate = results["map"][index]  # type: ignore[index]
         row[f"{name}_map"] = float(estimate)
 
-        MLE = results.get("mle")
-        row[f"{name}_mle"] = float(MLE)
+        # MLE = results["mle"][index]
+        # row[f"{name}_mle"] = float(MLE)
 
         posterior_std = results.get("posterior_std")
         if posterior_std is not None:
