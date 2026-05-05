@@ -21,7 +21,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
-from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+from sklearn.metrics import (
+    accuracy_score,
+    classification_report,
+    confusion_matrix,
+    mean_absolute_error,
+)
+
+from bipad import PhysicsModel
 
 
 def compute_error_metrics(df: pd.DataFrame, params: list[str]) -> pd.DataFrame:
@@ -364,12 +371,50 @@ def analyze_regime_classification(df: pd.DataFrame, output_dir: Path):
     print("=" * 70 + "\n")
 
 
+def determine_parameter_influence(df: pd.DataFrame, params: list[str], output_dir: Path):
+    """Determine wether the extra parameters (r, d0, CVD) actually contribute to the model in any way."""
+    # if this is the base case, there is no comparison, stop function
+    if len(params) <= 2 or len(params) >= 4:
+        return
+
+    EXTRA_PARAMS = ["d0", "s_CVD", "r"]
+    for p in params:
+        if p in EXTRA_PARAMS:
+            param_active = p
+
+    phy_model = PhysicsModel(AR=1000)
+    XI_OBS = np.linspace(0, 1, 50)
+
+    mae_lst = []
+    for _, row in df.iterrows():
+        truth_dict = {p: row[f"{p}_true"] for p in params}
+
+        _, theta_with_params = phy_model.evaluate(XI_OBS, **truth_dict)
+        _, theta_without_params = phy_model.evaluate(
+            XI_OBS, **{p: truth_dict[p] for p in truth_dict if p not in EXTRA_PARAMS}
+        )
+        error = mean_absolute_error(theta_with_params, theta_without_params)
+        mae_lst.append(error)
+
+    plt.figure(figsize=(7, 6))
+    plt.scatter(np.log10(df[f"{param_active}_true"]), mae_lst)
+    plt.xlabel(f"10log({param_active})")
+    plt.ylabel(f"MAE between plot with and without {param_active}")
+    plt.title("Impact analysis of parameters")
+    plt.grid(True)
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    plt.savefig(output_dir / "07_param_error.png", dpi=150, bbox_inches="tight")
+    plt.close()
+
+
 def analyze_group(
     df: pd.DataFrame,
     case_type: str,
     profile_count: int,
     output_dir: Path,
     verbose: bool = True,
+    param_influence: bool = False,
 ) -> None:
     """Analyze and generate plots for a single case/profile combination.
 
@@ -425,6 +470,10 @@ def analyze_group(
     if verbose:
         analyze_regime_classification(df, group_dir)
 
+    # analyse parameter influences
+    if param_influence:
+        determine_parameter_influence(df, valid_params, group_dir)
+
 
 def main():
     """Main entry point for batch analysis."""
@@ -447,6 +496,10 @@ def main():
         "--quiet",
         action="store_true",
         help="Suppress terminal output (still generates plots).",
+    )
+
+    parser.add_argument(
+        "--param-influence", type=bool, default=False, help="Wether to run param analysis"
     )
 
     args = parser.parse_args()
@@ -486,6 +539,7 @@ def main():
                     profile_count,
                     args.output_dir,
                     verbose=not args.quiet,
+                    param_influence=args.param_influence,
                 )
 
     print(f"\n✓ Analysis complete. Plots saved to: {args.output_dir}")
