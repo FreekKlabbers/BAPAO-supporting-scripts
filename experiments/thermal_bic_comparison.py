@@ -20,7 +20,7 @@ def parse_args():
     parser.add_argument(
         "--dataset",
         type=Path,
-        default=REPO_ROOT / "data" / "thermal" / "TMA_Haimi.csv",
+        default=REPO_ROOT / "data" / "thermal" / "TMA_Ylilammi_zero_pad.csv",
         help="Path to a thermal CSV dataset with Distance and Normalized signal columns.",
     )
     parser.add_argument("--theta-sigma", type=float, default=0.03, help="Observation noise sigma.")
