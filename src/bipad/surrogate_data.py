@@ -87,13 +87,13 @@ def generate_surrogate_settings(
         settings_copy["d0"] = (
             0.0
             if not activation_dict.get("d0", False)
-            else _log_uniform_sample(-8, min(-5, settings_copy["s0"]), rng)
+            else _log_uniform_sample(-8, -5, rng)
         )
         settings_copy["s0_CVD"] = (
             0.0
             if not activation_dict.get("s0_CVD", False)
             # else _log_uniform_sample(-8, min(-6, -1 + settings_copy["s0"]), rng)
-            else _log_uniform_sample(-7, min(-5, settings_copy["s0"]), rng)
+            else _log_uniform_sample(-7, -5, rng)
         )
         settings_copy["AR"] = ar
         settings_list.append(settings_copy)

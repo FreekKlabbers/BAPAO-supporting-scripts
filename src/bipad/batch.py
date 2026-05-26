@@ -76,13 +76,13 @@ def plasma_CVD_sampler(s0_CVD, rng: np.random.Generator) -> float:
 # sets a physical max d0, such to keep in normal ranges
 def d0_sampler(s0, rng: np.random.Generator) -> float:
     """Sample a d0 value from a log-uniform distribution."""
-    return uniform_log_sample(1e-7, min(1e-5, s0), rng)
+    return uniform_log_sample(1e-7, 1e-5, rng)
 
 
 # sets a physical max s_CVD, such to keep in normal ranges
 def CVD_sampler(s0, rng: np.random.Generator) -> float:
     """Sample a CVD value from a log-uniform distribution."""
-    return uniform_log_sample(1e-7, min(1e-5, 0.1 * s0), rng)
+    return uniform_log_sample(1e-7, 1e-5, rng)
 
 
 # as r increases, the dose should increase exponentially to make sure there is

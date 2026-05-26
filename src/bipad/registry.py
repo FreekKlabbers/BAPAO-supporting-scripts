@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+import numpy as np
+
 from bipad.architectures import build_parameterized_dnn
 from bipad.parameters import canonicalize_param_names, model_columns_for, resolve_config_param_names
 from bipad.surrogates import SurrogateModel
@@ -260,6 +262,11 @@ def _load_model(spec: ModelSpec):
     for candidate in spec.candidate_paths():
         if candidate.exists():
             model = spec.builder(spec.model_columns)
+
+            # initialise with dummy
+            dummy = np.zeros((1, len(spec.model_columns)), dtype=np.float32)
+            model(dummy)
+
             model.load_weights(candidate)
             spec.model_instance = model
             return model
