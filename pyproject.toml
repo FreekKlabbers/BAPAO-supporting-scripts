@@ -17,21 +17,32 @@ classifiers = [
 ]
 
 dependencies = [
-    "emcee",
-    "matplotlib",
-    "numpy",
-    "scipy",
+    "emcee>=3.1.0",
+    "matplotlib>=3.10.0",
+    "numpy>=2.0.0",
+    "scipy>=1.16.0",
+    "pandas>=2.0.0",
+    "scikit-learn>=1.0.0",
     "tensorflow>=2.10",
-    "mlflow"
+    "tensorflow-probability>=0.20.0",
+    "mlflow>=3.0.0",
+    "h5py>=3.0.0"
 ]
 
 [project.optional-dependencies]
 dev = [
-    "ruff",
+    "ruff>=0.0.280",
+    "pytest>=7.0.0",
+    "ipython>=8.0.0",
 ]
 tracking = [
-    "mlflow",
+    "mlflow>=3.0.0",
 ]
+viz = [
+    "seaborn>=0.13.0",
+    "corner>=2.0.0",
+]
+
 
 [tool.hatch.version]
 source = "vcs"

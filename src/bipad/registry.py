@@ -264,7 +264,7 @@ def _load_model(spec: ModelSpec):
             model = spec.builder(spec.model_columns)
 
             # initialise with dummy
-            dummy = np.zeros((1, len(spec.model_columns)), dtype=np.float32)
+            dummy = np.zeros((1, len(spec.model_columns) + 1), dtype=np.float32)
             model(dummy)
 
             model.load_weights(candidate)

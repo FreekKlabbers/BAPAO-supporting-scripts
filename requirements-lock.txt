@@ -1,0 +1,114 @@
+# BIPAD Data Science Environment - Locked Requirements
+# This file contains the EXACT versions from the 'ds' conda environment (May 2026)
+# For reproducible builds and environment replication
+#
+# Usage: pip install -r requirements-lock.txt
+# Note: This was generated from c:\Users\fklab\miniconda3\envs\ds\python.exe
+
+# Core Scientific Computing
+numpy==2.2.5
+scipy==1.16.0
+pandas==2.3.3
+matplotlib==3.10.6
+seaborn==0.13.2
+scikit-learn==1.8.0
+
+# Deep Learning & Neural Networks
+tensorflow==2.20.0
+tensorflow-probability==0.25.0
+keras==3.13.0
+tf-keras==2.20.1
+
+# MCMC & Bayesian Inference
+emcee==3.1.6
+corner==2.2.3
+dynesty==3.0.0
+
+# Experiment Tracking & MLOps
+mlflow==3.6.0
+mlflow-skinny==3.6.0
+mlflow-tracing==3.6.0
+
+# Data I/O
+h5py==3.15.1
+
+# Development & Testing
+pytest==9.0.2
+ipython==9.5.0
+ipykernel==6.30.1
+ruff>=0.0.280
+
+# Jupyter & Interactive
+jupyter-client==8.6.3
+jupyter-core==5.8.1
+jupyterlab==4.4.7
+
+# Project-specific packages
+BIPAD==0.1.0.dev1+g606c6622f.d20260403
+plasma-tool==0.1.0
+thermal-tool==0.1.0
+mcmc_ald==0.1.0
+
+# Additional Science Tools (commonly used)
+torch==2.9.0
+torch-geometric==2.7.0
+xgboost==3.1.3
+scikit-optimize==0.10.2
+
+# Core Dependencies (transitive - included for reference)
+absl-py==2.3.1
+annotated-types==0.7.0
+anyio==4.10.0
+attrs==24.3.0
+certifi==2026.4.22
+charset-normalizer==3.3.2
+click==8.3.1
+cloudpickle==3.1.2
+contourpy==1.3.1
+cryptography==46.0.3
+cycler==0.11.0
+dm-tree==0.1.9
+executing==2.2.1
+filelock==3.20.0
+flatbuffers==25.12.19
+fonttools==4.60.1
+gast==0.7.0
+google-auth==2.43.0
+google-pasta==0.2.0
+grpcio==1.76.0
+idna==3.7
+importlib-metadata==8.7.0
+joblib==1.5.2
+kiwisolver==1.4.8
+llvmlite==0.44.0
+ml-dtypes==0.5.4
+networkx==3.5
+numba==0.61.2
+numexpr==2.11.0
+opt-einsum==3.4.0
+optree==0.18.0
+packaging==25.0
+pillow==11.3.0
+protobuf==6.33.1
+psutil==7.0.0
+pyaml==25.7.0
+pydantic==2.12.4
+pyparsing==3.2.0
+python-dateutil==2.9.0.post0
+python-decouple==3.8
+python-dotenv==1.2.1
+pytz==2025.2
+pyyaml==6.0.2
+requests==2.32.5
+setuptools==72.1.0
+six==1.17.0
+sqlalchemy==2.0.44
+sympy==1.14.0
+tensorboard==2.20.0
+tensorboard-data-server==0.7.2
+termcolor==3.3.0
+threadpoolctl==3.5.0
+tqdm==4.67.1
+typing-extensions==4.15.0
+urllib3==2.5.0
+wrapt==2.0.1
