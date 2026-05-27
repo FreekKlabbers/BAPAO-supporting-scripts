@@ -483,7 +483,7 @@ def main():
     parser.add_argument(
         "--input-results",
         type=str,
-        default="output/synthetic_batch_validation.csv",
+        default="output/synthetic_batch_validation_snellius_p1.csv",
         help="Path to CSV file with inference results.",
     )
     parser.add_argument(
