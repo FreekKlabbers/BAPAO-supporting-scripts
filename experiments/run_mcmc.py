@@ -46,7 +46,7 @@ PARAMETERS = ["s0", "k"]
 # Parameter bounds for inference (only needed for parameters you're inferring)
 PARAM_BOUNDS = {
     "s0": (1e-6, 1e-1),
-    "k": (1e-6, 1e1),
+    "k": (1e-2, 1e1),
     "r": (1e-5, 1e-1),
     "d0": (1e-8, 1e-2),
     "s_CVD": (1e-6, 1e-1),

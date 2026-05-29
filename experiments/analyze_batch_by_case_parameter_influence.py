@@ -386,7 +386,7 @@ def determine_parameter_influence(df: pd.DataFrame, params: list[str], output_di
     XI_OBS = np.linspace(0, 1, 50)
 
     mae_lst = []
-    for i, row in df.iterrows():
+    for _, row in df.iterrows():
         truth_dict = {p: row[f"{p}_true"] for p in params}
 
         _, theta_with_params = phy_model.evaluate(XI_OBS, **truth_dict)
@@ -395,8 +395,6 @@ def determine_parameter_influence(df: pd.DataFrame, params: list[str], output_di
         )
         error = mean_absolute_error(theta_with_params, theta_without_params)
         mae_lst.append(error)
-        # write back to df
-        #df.at[i, f"{param_active}_pi_error"] = error  # parameter influence error
 
     plt.figure(figsize=(7, 6))
     plt.scatter(np.log10(df[f"{param_active}_true"]), mae_lst)
@@ -407,6 +405,43 @@ def determine_parameter_influence(df: pd.DataFrame, params: list[str], output_di
 
     output_dir.mkdir(parents=True, exist_ok=True)
     plt.savefig(output_dir / "07_param_error.png", dpi=150, bbox_inches="tight")
+    plt.close()
+
+
+def plot_param_influence(df, params, output_dir):
+
+    if len(params) <= 2 or len(params) >= 4:
+        return
+
+    EXTRA_PARAMS = ["d0", "s_CVD", "r"]
+    for p in params:
+        if p in EXTRA_PARAMS:
+            param_active = p
+
+    plt.figure(figsize=(7, 6))
+    plt.scatter((df[f"{param_active}_true"]), (df[f"{param_active}_pi_error"]))
+    plt.xlabel(f"10log({param_active})")
+    plt.ylabel(f"MAE between plot with and without {param_active}")
+    plt.title("Impact analysis of parameters")
+    plt.xscale("log")
+    plt.grid(True)
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    plt.savefig(output_dir / "07_param_error.png", dpi=150, bbox_inches="tight")
+    plt.close()
+
+    plt.figure(figsize=(7, 6))
+    plt.scatter(
+        (df[f"{param_active}_pi_error"]),(df[f"{param_active}_rel_err_per"])
+    )
+    plt.xlabel("10log parameter influence error")
+    plt.ylabel(f"MAPE of {param_active}")
+    plt.yscale("log")
+    plt.title("Impact analysis of parameters")
+    plt.grid(True)
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    plt.savefig(output_dir / "08_param_error.png", dpi=150, bbox_inches="tight")
     plt.close()
 
 
@@ -468,13 +503,12 @@ def analyze_group(
     plot_cross_parameter_errors(df, valid_params, group_dir)
     plot_calibration_scatter(df, valid_params, group_dir)
 
+    plot_param_influence(df, valid_params, group_dir)
+
     # Regime analysis
     if verbose:
         analyze_regime_classification(df, group_dir)
 
-    # analyse parameter influences
-    if param_influence:
-        determine_parameter_influence(df, valid_params, group_dir)
 
 def main():
     """Main entry point for batch analysis."""
@@ -484,7 +518,7 @@ def main():
     parser.add_argument(
         "--input-results",
         type=str,
-        default="output/synthetic_batch_validation_snellius_p1.csv",
+        default="output/batch_analysis_results.csv",
         help="Path to CSV file with inference results.",
     )
     parser.add_argument(
@@ -500,7 +534,7 @@ def main():
     )
 
     parser.add_argument(
-        "--param-influence", type=bool, default=True, help="Wether to run param analysis"
+        "--param-influence", type=bool, default=False, help="Wether to run param analysis"
     )
 
     args = parser.parse_args()

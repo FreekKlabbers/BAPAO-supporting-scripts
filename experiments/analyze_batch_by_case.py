@@ -58,7 +58,10 @@ def compute_error_metrics(df: pd.DataFrame, params: list[str]) -> pd.DataFrame:
             continue
 
         # Absolute error
-        df[f"{var}_abs_err"] = np.abs(df[pred_col] - df[true_col])
+        df[f"{var}_abs_err"] = np.abs(
+            pd.to_numeric(df[pred_col], errors="coerce")
+            - pd.to_numeric(df[true_col], errors="coerce")
+        )
 
         # Relative error (percentage)
         df[f"{var}_rel_err"] = df[f"{var}_abs_err"] / df[true_col].clip(lower=1e-12)
@@ -483,7 +486,7 @@ def main():
     parser.add_argument(
         "--input-results",
         type=str,
-        default="output/synthetic_batch_validation_snellius_p1.csv",
+        default="output/snellius_merged_new.csv",
         help="Path to CSV file with inference results.",
     )
     parser.add_argument(
@@ -499,7 +502,7 @@ def main():
     )
 
     parser.add_argument(
-        "--param-influence", type=bool, default=False, help="Wether to run param analysis"
+        "--param-influence", type=bool, default=False, help="Whether to run parameter influence analysis"
     )
 
     args = parser.parse_args()
