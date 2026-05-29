@@ -603,14 +603,10 @@ def summarize_inference_row(
         estimate = results["map"][index]  # type: ignore[index]
         row[f"{name}_map"] = float(estimate)
 
-        # MLE = results["mle"][index]
-        # row[f"{name}_mle"] = float(MLE)
-
-        posterior_std = results.get("posterior_std")
+        posterior_std = results.get("posterior_std_log")
         if posterior_std is not None:
             std_value = float(posterior_std[index])  # type: ignore[index]
-            row[f"{name}_std"] = std_value
-            row[f"{name}_rel_std_per"] = std_value / max(float(estimate), 1e-12) * 100.0
+            row[f"{name}_std_log"] = std_value
         if true_params is not None and name in true_params:
             truth = float(true_params[name])
             row[f"{name}_true"] = truth
