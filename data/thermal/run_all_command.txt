@@ -1,0 +1,1 @@
+Get-ChildItem -Path data\thermal\*.csv | ForEach-Object { python run_bic.py --dataset $_.FullName }
