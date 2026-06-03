@@ -38,7 +38,7 @@ from bipad.utils import uniform_log_sample
 THERMAL_VALIDATION_BOUNDS: dict[str, tuple[float, float]] = {
     "s0": (1e-5, 1e-1),
     "k": (1e-3, 1e1),  # Main training range from THERMAL_K_CONFIG
-    "d0": (1e-7, 1e-5),
+    "d0": (1e-6, 1e-5),
     "s_CVD": (1e-7, 1e-5),
 }
 
@@ -47,7 +47,7 @@ PLASMA_VALIDATION_BOUNDS: dict[str, tuple[float, float]] = {
     "s0": (1e-5, 1e-1),
     "k": (1e-1, 1e20),  # Main training range from PLASMA_K_CONFIG
     "r": (1e-5, 1e-1),
-    "d0": (1e-7, 1e-5),
+    "d0": (1e-6, 1e-5),
     "s_CVD": (1e-7, 1e-5),
 }
 
@@ -76,7 +76,7 @@ def plasma_CVD_sampler(s0_CVD, rng: np.random.Generator) -> float:
 # sets a physical max d0, such to keep in normal ranges
 def d0_sampler(s0, rng: np.random.Generator) -> float:
     """Sample a d0 value from a log-uniform distribution."""
-    return uniform_log_sample(1e-7, 1e-5, rng)
+    return uniform_log_sample(1e-6, 1e-5, rng)
 
 
 # sets a physical max s_CVD, such to keep in normal ranges
