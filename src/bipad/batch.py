@@ -37,17 +37,17 @@ from bipad.utils import uniform_log_sample
 # Thermal bounds (r is inactive): k range from main THERMAL_K_CONFIG (-5, 1) = (1e-5, 1e1)
 THERMAL_VALIDATION_BOUNDS: dict[str, tuple[float, float]] = {
     "s0": (1e-5, 1e-1),
-    "k": (1e-5, 1e1),  # Main training range from THERMAL_K_CONFIG
-    "d0": (1e-7, 1e-5),
+    "k": (1e-3, 1e1),  # Main training range from THERMAL_K_CONFIG
+    "d0": (1e-6, 1e-5),
     "s_CVD": (1e-7, 1e-5),
 }
 
 # Plasma bounds (r is active): k range from main PLASMA_K_CONFIG (-5, 30) = (1e-5, 1e30)
 PLASMA_VALIDATION_BOUNDS: dict[str, tuple[float, float]] = {
     "s0": (1e-5, 1e-1),
-    "k": (1e-5, 1e30),  # Main training range from PLASMA_K_CONFIG
+    "k": (1e-1, 1e20),  # Main training range from PLASMA_K_CONFIG
     "r": (1e-5, 1e-1),
-    "d0": (1e-7, 1e-5),
+    "d0": (1e-6, 1e-5),
     "s_CVD": (1e-7, 1e-5),
 }
 
@@ -58,13 +58,13 @@ DEFAULT_VALIDATION_BOUNDS: dict[str, tuple[float, float]] = THERMAL_VALIDATION_B
 # use to get a decent dose for all thermal cases
 def thermal_dose_sampler(rng: np.random.Generator) -> float:
     """Sample a thermal dose value from a log-uniform distribution."""
-    return float(1 / 8 * uniform_log_sample(0.3, 3, rng))
+    return float(1 / 8 * rng.uniform(0.3, 3))
 
 
 # use to get a decent dose for all recombination cases without CVD
 def plasma_dose_sampler(s0, r, rng: np.random.Generator) -> float:
     """Sample a plasma dose value from a log-uniform distribution."""
-    return float(r / s0 * uniform_log_sample(1e-1, 1e1, rng))
+    return float(1 / 8 + r / s0 * uniform_log_sample(1e-1, 1e1, rng))
 
 
 # use to get a decent dose for all recombination cases with CVD
@@ -76,7 +76,7 @@ def plasma_CVD_sampler(s0_CVD, rng: np.random.Generator) -> float:
 # sets a physical max d0, such to keep in normal ranges
 def d0_sampler(s0, rng: np.random.Generator) -> float:
     """Sample a d0 value from a log-uniform distribution."""
-    return uniform_log_sample(1e-7, 1e-5, rng)
+    return uniform_log_sample(1e-6, 1e-5, rng)
 
 
 # sets a physical max s_CVD, such to keep in normal ranges
@@ -603,14 +603,10 @@ def summarize_inference_row(
         estimate = results["map"][index]  # type: ignore[index]
         row[f"{name}_map"] = float(estimate)
 
-        # MLE = results["mle"][index]
-        # row[f"{name}_mle"] = float(MLE)
-
-        posterior_std = results.get("posterior_std")
+        posterior_std = results.get("posterior_std_log")
         if posterior_std is not None:
             std_value = float(posterior_std[index])  # type: ignore[index]
-            row[f"{name}_std"] = std_value
-            row[f"{name}_rel_std_per"] = std_value / max(float(estimate), 1e-12) * 100.0
+            row[f"{name}_std_log"] = std_value
         if true_params is not None and name in true_params:
             truth = float(true_params[name])
             row[f"{name}_true"] = truth

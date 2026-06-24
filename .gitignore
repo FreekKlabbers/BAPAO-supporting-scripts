@@ -11,7 +11,7 @@ dist/
 output/
 
 .vscode/
-data/
+data/surrogate_dataset
 mlruns/
 checkpoints/
 logs/
@@ -20,3 +20,4 @@ mlflow.db
 run.log
 
 temp_scripts/
+.github

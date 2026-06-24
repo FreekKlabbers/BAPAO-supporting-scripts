@@ -586,7 +586,6 @@ def run_mcmc(
         runtime_seconds = time.perf_counter() - start_time
 
         # Compute posterior standard deviations (uncertainties)
-        posterior_std = np.std(flat_samples, axis=0)
         posterior_std_log = np.std(flat_samples_log, axis=0)
 
         results = {
@@ -609,7 +608,6 @@ def run_mcmc(
             "acceptance_fraction": acceptance_fraction,
             "fixed_params": dict(config.get("fixed_params", {})),
             "runtime_seconds": runtime_seconds,
-            "posterior_std": posterior_std,
             "posterior_std_log": posterior_std_log,
         }
 
