@@ -11,7 +11,7 @@ dist/
 output/
 
 .vscode/
-data/
+data/surrogate_dataset
 mlruns/
 checkpoints/
 logs/

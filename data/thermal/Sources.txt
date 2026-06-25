@@ -1,0 +1,17 @@
+[1] E. Haimi, ‘Atomic layer deposition of zinc oxide films on lateral high-aspect-ratio test structures using diethylzinc and water as precursors | Journal of Vacuum Science & Technology A | AIP Publishing’. Accessed: Mar. 17, 2026. [Online]. Available: https://pubs.aip.org/avs/jva/article/44/2/022410/3382222/Atomic-layer-deposition-of-zinc-oxide-films-on
+
+[2] F. Gao, S. Arpiainen, and R. Puurunen, ‘Microscopic silicon-based lateral high-aspect-ratio structures for thin film conformality analysis’, Journal of Vacuum Science & Technology A: Vacuum, Surfaces, and Films, vol. 33, p. 010601, Jan. 2015, doi: 10.1116/1.4903941.
+
+
+Note that data labelled Purunen was taken from Zenedo [3] was published by Yim [4]:
+
+[3] R. Puurunen and O. Ylivaara, ‘ALD Al2O3 thickness profile in microscopic rectangular channel, TMA-water 300 degC 500 cycles, PillarHall(TM) LHAR3-1b, V0001’. Zenodo, May 31, 2021. doi: 10.5281/zenodo.3974438.
+
+[4] J. Yim et al., ‘Saturation profile based conformality analysis for atomic layer deposition: aluminum oxide in lateral high-aspect-ratio channels’, Oct. 2020, doi: 10.1039/D0CP03358H.
+
+
+[5] Utriainen, ‘Optical metrology of 3D thin film conformality by LHAR chip assisted method’. Accessed: Jan. 19, 2026. [Online]. Available: https://www.spiedigitallibrary.org/conference-proceedings-of-spie/12008/120080D/Optical-metrology-of-3D-thin-film-conformality-by-LHAR-chip/10.1117/12.2609643.full
+
+[6] M. Ylilammi, O. M. E. Ylivaara, and R. L. Puurunen, ‘Modeling growth kinetics of thin films made by atomic layer deposition in lateral high-aspect-ratio structures’, J. Appl. Phys., vol. 123, no. 20, p. 205301, May 2018, doi: 10.1063/1.5028178.
+
+[7] K. Arts et al., ‘Sticking probabilities of H2O and Al(CH3)3 during atomic layer deposition of Al2O3 extracted from their impact on film conformality’, Journal of Vacuum Science & Technology A: Vacuum, Surfaces, and Films, vol. 37, no. 3, p. 030908, May 2019, doi: 10.1116/1.5093620.

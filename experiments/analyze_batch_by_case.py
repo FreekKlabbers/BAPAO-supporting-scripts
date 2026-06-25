@@ -58,7 +58,10 @@ def compute_error_metrics(df: pd.DataFrame, params: list[str]) -> pd.DataFrame:
             continue
 
         # Absolute error
-        df[f"{var}_abs_err"] = np.abs(df[pred_col] - df[true_col])
+        df[f"{var}_abs_err"] = np.abs(
+            pd.to_numeric(df[pred_col], errors="coerce")
+            - pd.to_numeric(df[true_col], errors="coerce")
+        )
 
         # Relative error (percentage)
         df[f"{var}_rel_err"] = df[f"{var}_abs_err"] / df[true_col].clip(lower=1e-12)
@@ -117,29 +120,43 @@ def print_calibration_check(df: pd.DataFrame, params: list[str]):
 
     has_std = False
     for p in params:
-        std_col = f"{p}_std"
+        true = f"{p}_true"
+        pred = f"{p}_map"
+
+        df[f"{p}_log_err"] = np.abs(
+            np.log10(df[pred].clip(lower=1e-12)) - np.log10(df[true].clip(lower=1e-12))
+        )
+
+        std_col = f"{p}_std_log"
         log_err_col = f"{p}_log_err"
 
         if std_col not in df.columns or log_err_col not in df.columns:
             continue
 
-        # Skip if all NaN
         if df[std_col].isna().all() or df[log_err_col].isna().all():
             continue
 
         has_std = True
-        # Coverage rule: |log error| <= 2 * posterior log std
         valid_mask = df[std_col].notna() & df[log_err_col].notna()
-        within_2std = df[valid_mask][log_err_col] <= (2 * df[valid_mask][std_col])
+        valid_df = df[valid_mask]
+
+        within_2std = valid_df[log_err_col] <= (2 * valid_df[std_col])
         coverage = within_2std.mean() * 100
-        print(f"  {p}: {coverage:.1f}% within 2σ")
+
+        # Calculate lambda: the factor by which std must be scaled so that
+        # exactly 95% of |log errors| fall within 2 * lambda * std.
+        # This is equivalent to finding the 95th percentile of (log_err / std) / 2.
+        ratios = valid_df[log_err_col] / (2 * valid_df[std_col])
+        lam = np.percentile(ratios, 95)
+
+        print(f"  {p}: {coverage:.1f}% within 2σ  |  calibration λ = {lam:.3f}  (multiply std by λ for exact 95%)")
 
     if has_std:
         print("  [~95% = Well calibrated | <95% = Overconfident | >95% = Conservative]")
+        print("  [λ < 1 = std too wide | λ > 1 = std too narrow | λ = 1 = perfectly calibrated]")
     else:
         print("  (No parameters with valid std data)")
     print()
-
 
 def plot_comparison(df: pd.DataFrame, var_name: str, output_dir: Path):
     """Create true vs predicted scatter plot in log-log space."""
@@ -244,14 +261,19 @@ def plot_cross_parameter_errors(df: pd.DataFrame, params: list[str], output_dir:
 def plot_calibration_scatter(df: pd.DataFrame, params: list[str], output_dir: Path):
     """Create calibration scatter plots (if std columns available)."""
     for p in params:
-        std_col = f"{p}_std"
-        log_err_col = f"{p}_log_err"
+        std_col = f"{p}_std_log"
+        true = f"{p}_true"
+        pred = f"{p}_map"
 
-        if std_col not in df.columns or log_err_col not in df.columns:
+        df[f"{p}_log_err"] = np.abs(
+            np.log10(df[pred].clip(lower=1e-12)) - np.log10(df[true].clip(lower=1e-12))
+        )
+
+        if std_col not in df.columns or true not in df.columns:
             continue
 
         plt.figure(figsize=(7, 5))
-        plt.scatter(df[std_col], df[log_err_col], alpha=0.5, edgecolors="k")
+        plt.scatter(df[std_col], df[f"{p}_log_err"], alpha=0.5, edgecolors="k")
 
         max_std = df[std_col].max()
         plt.plot([0, max_std], [0, max_std], "r--", label="1σ Line")
@@ -259,6 +281,8 @@ def plot_calibration_scatter(df: pd.DataFrame, params: list[str], output_dir: Pa
 
         plt.xlabel(f"Posterior Std Dev {p} (log10 space)")
         plt.ylabel(f"Absolute Log Error {p} (dex)")
+        plt.xscale("log")
+        plt.yscale("log")
         plt.title(f"Calibration Check: {p}")
         plt.legend()
         plt.grid(True, alpha=0.3)
@@ -483,7 +507,7 @@ def main():
     parser.add_argument(
         "--input-results",
         type=str,
-        default="output/synthetic_batch_validation_snellius_p1.csv",
+        default="data/snellius_merged_log_31-05.csv",
         help="Path to CSV file with inference results.",
     )
     parser.add_argument(
@@ -499,7 +523,10 @@ def main():
     )
 
     parser.add_argument(
-        "--param-influence", type=bool, default=False, help="Wether to run param analysis"
+        "--param-influence",
+        type=bool,
+        default=False,
+        help="Whether to run parameter influence analysis",
     )
 
     args = parser.parse_args()
@@ -516,6 +543,13 @@ def main():
     if "parameter_combination" not in df.columns or "observation_count" not in df.columns:
         print("Error: CSV must have 'parameter_combination' and 'observation_count' columns.")
         sys.exit(1)
+
+    plt.scatter(df["s0_std_log"], df["k_std_log"], alpha=0.5)
+    plt.xscale("log")
+    plt.yscale("log")
+    plt.savefig(args.output_dir / "test.png", dpi=150, bbox_inches="tight")
+
+
 
     # Get unique combinations
     case_types = sorted(df["parameter_combination"].unique())
