@@ -18,6 +18,7 @@ from bipad.constraints import (
     constraint_s0_gt_s_cvd,
     default_physical_constraint,
 )
+from bipad.fitter import ALDType, FitModule, ModelType
 from bipad.likelihoods import GaussianObservation, ProfileObservation
 from bipad.mcmc import (
     compute_bic,
@@ -86,9 +87,12 @@ __all__ = [
     "DEFAULT_VALIDATION_BOUNDS",
     "MODEL_REGISTRY",
     "PARAM_ORDER",
+    "ALDType",
     "DoseBasedContinuumUnified",
+    "FitModule",
     "GaussianObservation",
     "MLflowTracker",
+    "ModelType",
     "NullTracker",
     "PhysicsModel",
     "ProfileObservation",

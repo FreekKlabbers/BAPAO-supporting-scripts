@@ -7,7 +7,14 @@ Gaussian observations (e.g., bulk property measurements).
 
 import numpy as np
 
-from bipad import MLflowTracker, build_surrogate, gaussian_observation, make_config, run_mcmc, single_profile_observation
+from bipad import (
+    MLflowTracker,
+    build_surrogate,
+    gaussian_observation,
+    make_config,
+    run_mcmc,
+    single_profile_observation,
+)
 
 config = make_config(
     names=["s0", "r"],

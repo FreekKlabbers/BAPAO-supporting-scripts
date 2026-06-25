@@ -280,6 +280,6 @@ with open(results_file, "w") as f:
     f.write(f"  Steps: {NSTEPS}\n")
     f.write(f"  Observation Noise: {OBSERVATION_NOISE}\n")
 
-print(f"✓ Results summary saved to: {results_file}\n")
+print(f"Results summary saved to: {results_file}\n")
 
 print("Script completed successfully!")

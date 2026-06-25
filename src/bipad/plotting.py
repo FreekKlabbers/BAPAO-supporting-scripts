@@ -217,9 +217,9 @@ def plot_profile_observations(
         ax = axes[0, idx]
         ax.scatter(term.xi_obs, term.theta_obs, label="Observed", alpha=0.7)
 
-        if truth_profiles is not None and idx < len(truth_profiles):
-            truth = truth_profiles[idx]
-            ax.plot(truth["xi_obs"], truth["theta_true"], label="Physics truth", color="black")
+        # if truth_profiles is not None and idx < len(truth_profiles):
+        #     truth = truth_profiles[idx]
+        #     ax.plot(truth["xi_obs"], truth["theta_true"], label="Physics truth", color="black")
 
         if predicted_profiles is not None and idx < len(predicted_profiles):
             pred = predicted_profiles[idx]
