@@ -50,6 +50,7 @@ from bipad.presets import (
     single_profile_observation,
     thermal_config,
 )
+from bipad.priors import DoubleExpPrior, GaussianPrior, UniformPrior
 from bipad.registry import (
     MODEL_REGISTRY,
     available_models,
@@ -89,8 +90,10 @@ __all__ = [
     "PARAM_ORDER",
     "ALDType",
     "DoseBasedContinuumUnified",
+    "DoubleExpPrior",
     "FitModule",
     "GaussianObservation",
+    "GaussianPrior",
     "MLflowTracker",
     "ModelType",
     "NullTracker",
@@ -98,6 +101,7 @@ __all__ = [
     "ProfileObservation",
     "SurrogateModel",
     "SurrogatePickleDataset",
+    "UniformPrior",
     "__version__",
     "available_models",
     "build_surrogate",

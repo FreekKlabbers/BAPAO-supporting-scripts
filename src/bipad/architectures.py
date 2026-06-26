@@ -6,12 +6,13 @@ import keras
 import tensorflow as tf
 
 # very compute expensive, but does allow CVD models to train without NaN loss values.
-# They have very large ranges thus require the extra precision to avoid underflow/overflow issues during training.
+# They have very large ranges thus require the extra precision to avoid underflow/overflow
+# issues during training.
 # TODO: Normalise the input parameters to avoid this requirement and speed up training.
 tf.keras.mixed_precision.set_global_policy("float32")
 
 # the way faster option, but doesnt work for CVD models due to NaN loss values during training.
-#tf.keras.mixed_precision.set_global_policy("mixed_float16")
+# tf.keras.mixed_precision.set_global_policy("mixed_float16")
 
 
 def build_parameterized_dnn(
@@ -43,8 +44,8 @@ def build_parameterized_dnn(
                 1,
                 name="out",
                 kernel_initializer="zeros",
-                bias_initializer=keras.initializers.Constant(0.5),
-                dtype="float32", #float32 for mixed_precision
+                bias_initializer=keras.initializers.Constant(0.5),  # type: ignore
+                dtype="float32",  # float32 for mixed_precision
             )
 
         def call(self, inputs):

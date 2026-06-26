@@ -4,7 +4,6 @@ import sys
 import unittest
 import uuid
 from pathlib import Path
-from types import SimpleNamespace
 
 from bipad.tracking import MLflowTracker
 

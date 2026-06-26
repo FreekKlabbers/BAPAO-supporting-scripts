@@ -22,6 +22,7 @@ from bipad import (
     plot_pairwise_posteriors,
     plot_prediction_comparison,
     plot_profile_observations,
+    GaussianPrior,
     run_mcmc,
     single_profile_observation,
 )
@@ -41,8 +42,12 @@ if str(SRC_ROOT) not in sys.path:
 #   1. ["s0", "k"]                    - Basic thermal ALD
 #   2. ["s0", "k", "r"]               - Plasma with recombination
 #   3. ["s0", "k", "d0"]              - Thermal with desorption
-#   4. ["s0", "k", "d0", "r"]         - Desorption + recombination (mixed)
-#   5. ["s0", "k", "s_CVD"]           - CVD process
+#   4. ["s0", "k", "s_CVD"]           - CVD process
+
+# NOTE: The following combinations are more complex
+# and generally are not trustworth. They do run, but their results are not to be trusted.
+
+#   5. ["s0", "k", "d0", "r"]         - Desorption + recombination (mixed)
 #   6. ["s0", "k", "s_CVD", "r"]      - CVD with recombination
 #   7. ["s0", "k", "d0", "s_CVD"]     - Thermal + CVD with desorption
 #   8. ["s0", "k", "d0", "s_CVD", "r"]- Full model with all effects
@@ -128,6 +133,8 @@ popt, results = fitter.fit_profile(
     xi_obs, theta_obs, model_type=ModelType.DOUBLE_EXP_STABLE, ald_type=ALDType.THERMAL
 )
 
+s0_from_double_exp = results["sticking_prob"]
+
 plt.figure(figsize=(6, 4))
 plt.scatter(xi_obs, theta_obs, label="Observed Data", s=20)
 plt.plot(xi_obs, fitter.double_exponential(xi_obs, *popt), label="Double Exp Fit", color="red")
@@ -141,6 +148,19 @@ print("Parameter estimation results from Double exponential fit:")
 print(results)
 
 # ==============================================================================
+# Prior Building: use double exp estimate for a prior
+# ==============================================================================
+
+prior = GaussianPrior(
+    means={
+        "s0": s0_from_double_exp,
+    },
+    sigmas={
+        "s0": 0.2 * s0_from_double_exp,   # choose width appropriately
+    },
+)
+
+# ==============================================================================
 # MCMC INFERENCE: Run Bayesian parameter estimation
 # ==============================================================================
 
@@ -151,6 +171,7 @@ results = run_mcmc(
     observations=observations,
     nwalkers=NWALKERS,
     nsteps=NSTEPS,
+    prior=prior
 )
 
 print("\n" + "=" * 60)

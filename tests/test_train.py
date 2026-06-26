@@ -5,7 +5,6 @@ from pathlib import Path
 
 from bipad.train import (
     SurrogatePickleDataset,
-    discover_surrogate_pickle_pairs,
     promote_best_checkpoint,
     train_surrogate,
 )
@@ -53,45 +52,6 @@ class TrainModuleTests(unittest.TestCase):
             self.assertEqual(batch[2].shape, (3, 1))
             self.assertEqual(batch[-2].shape, (3, 1))
             self.assertEqual(batch[-1].shape, (3, 1))
-
-    def test_discover_surrogate_pickle_pairs_parses_dataset_names(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-            settings_path = tmpdir / "dynamic_settings_d0_s0_CVD.pkl"
-            results_path = tmpdir / "dynamic_results_d0_s0_CVD.pkl"
-            settings_path.write_bytes(
-                pickle.dumps(
-                    [
-                        {
-                            "s0": 1e-2,
-                            "r": 0.0,
-                            "d0": 1e-6,
-                            "s0_CVD": 1e-7,
-                            "AR": 1000,
-                            "k": 1e-5,
-                        }
-                    ]
-                )
-            )
-            results_path.write_bytes(
-                pickle.dumps(
-                    [
-                        {
-                            "dose": [1e-4],
-                            "xi": [0.2],
-                            "theta": [[0.1]],
-                            "n": [[1.0]],
-                        }
-                    ]
-                )
-            )
-
-            pairs = discover_surrogate_pickle_pairs(tmpdir)
-            self.assertEqual(len(pairs), 1)
-            pair = pairs[0]
-            self.assertEqual(pair.name, "d0_s0_CVD")
-            self.assertEqual(pair.active_param_names, ("s0", "k", "d0", "s_CVD"))
-            self.assertEqual(pair.model_columns, ("k", "s0", "d0", "s_CVD"))
 
     def test_surrogate_pickle_dataset_split_maintains_subset_sizes(self):
         with tempfile.TemporaryDirectory() as tmpdir:

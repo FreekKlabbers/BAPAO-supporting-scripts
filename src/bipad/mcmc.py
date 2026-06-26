@@ -11,19 +11,26 @@ Key Functions:
   log_posterior_vectorized: Combined log-posterior (prior + likelihood)
   compute_bic: Bayesian Information Criterion for model comparison
   observation_count: Total number of observation datapoints
+  DoubleExpPrior: Physics-informed prior derived from the double-exponential fit
 """
 
 from __future__ import annotations
 
 import time
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 
 import numpy as np
 
 from bipad.likelihoods import LikelihoodTerm, coerce_likelihood_term
 from bipad.parameters import resolve_config_param_names, validate_config
 from bipad.tracking import NullTracker
+from bipad.priors import PriorTerm
 
+
+# ---------------------------------------------------------------------------
+# Parameter unpacking helpers
+# ---------------------------------------------------------------------------
 
 def unpack_theta(theta_batch: np.ndarray, param_names: Sequence[str]) -> dict[str, np.ndarray]:
     """Convert log10-space parameter batch to linear space.
@@ -85,8 +92,21 @@ def resolve_parameter_batch(
     return resolved
 
 
-def log_prior_vectorized(theta_batch: np.ndarray, config: Mapping[str, object]) -> np.ndarray:
+# ---------------------------------------------------------------------------
+# Log-prior
+# ---------------------------------------------------------------------------
+
+def log_prior_vectorized(
+    theta_batch: np.ndarray,
+    config: Mapping[str, object],
+    prior: PriorTerm | None = None,
+) -> np.ndarray:
     """Vectorized log-prior evaluation across walker ensemble.
+
+    Combines a uniform (flat) prior over the parameter bounds with an optional
+    physics-informed Gaussian prior derived from the double-exponential fit
+    (Eq. 7 in the paper). The Gaussian term only has effect when both 's0'
+    and 'r' are active parameters (the PEALD case).
 
     Parameters
     ----------
@@ -94,11 +114,15 @@ def log_prior_vectorized(theta_batch: np.ndarray, config: Mapping[str, object]) 
         Shape (n_walkers, n_params). Parameters in log10 space.
     config : Mapping[str, object]
         Configuration dict with 'names', 'bounds', and optional 'constraint'.
+    double_exp_prior : DoubleExpPrior or None, optional
+        Physics-informed prior instance. Pass ``None`` (default) to use a
+        purely flat prior (original behaviour).
 
     Returns
     -------
     np.ndarray
-        Shape (n_walkers,). Log-prior values (0 if valid, -inf if outside bounds or constraint violated).
+        Shape (n_walkers,). Log-prior values (0 if valid and no informative
+        prior; -inf if outside bounds or constraint violated; <= 0 otherwise).
     """
     param_names = config["names"]  # type: ignore[assignment]
     bounds = config["bounds"]  # type: ignore[assignment]
@@ -107,11 +131,13 @@ def log_prior_vectorized(theta_batch: np.ndarray, config: Mapping[str, object]) 
     lp = np.zeros(n)
     valid = np.ones(n, dtype=bool)
 
+    # --- Uniform (flat) prior: zero inside bounds, -inf outside --------------
     for index, name in enumerate(param_names):
         lo, hi = bounds[name]  # type: ignore[index]
         log_lo, log_hi = np.log10(lo), np.log10(hi)
         valid &= (theta_batch[:, index] >= log_lo) & (theta_batch[:, index] <= log_hi)
 
+    # --- Optional physical constraint ----------------------------------------
     constraint = config.get("constraint")
     if constraint is not None:
         params = resolve_parameter_batch(theta_batch, config)
@@ -125,8 +151,16 @@ def log_prior_vectorized(theta_batch: np.ndarray, config: Mapping[str, object]) 
         valid &= physical
 
     lp[~valid] = -np.inf
-    return lp
 
+    if prior is not None and np.any(valid):
+        params_valid = resolve_parameter_batch(theta_batch[valid], config)
+        lp[valid] += prior.log_prior_vectorized(params_valid)
+        return lp
+
+
+# ---------------------------------------------------------------------------
+# Observation normalisation helpers
+# ---------------------------------------------------------------------------
 
 def _normalize_observation(observation: Mapping[str, object]) -> dict[str, object]:
     normalized = dict(observation)
@@ -158,6 +192,10 @@ def _normalize_observations(
 
     return [coerce_likelihood_term(observation) for observation in observations]
 
+
+# ---------------------------------------------------------------------------
+# Log-likelihood and log-posterior
+# ---------------------------------------------------------------------------
 
 def log_likelihood_vectorized(
     theta_batch: np.ndarray,
@@ -198,6 +236,7 @@ def log_posterior_vectorized(
     config: Mapping[str, object],
     model,
     observations: Sequence[LikelihoodTerm],
+    prior: PriorTerm | None = None,
 ) -> np.ndarray:
     """Vectorized log-posterior evaluation (log-prior + log-likelihood).
 
@@ -211,13 +250,16 @@ def log_posterior_vectorized(
         Surrogate model for likelihood computation.
     observations : Sequence[LikelihoodTerm]
         Likelihood terms for observation data.
+    prior : PriorTerm or None, optional
+        Prior term for model parameters. Forwarded to log_prior_vectorized.
 
     Returns
     -------
     np.ndarray
-        Shape (n_walkers,). Log-posterior values (prior + likelihood for valid samples, -inf otherwise).
+        Shape (n_walkers,). Log-posterior values (prior + likelihood for valid
+        samples, -inf otherwise).
     """
-    lp = log_prior_vectorized(theta_batch, config)
+    lp = log_prior_vectorized(theta_batch, config, prior=prior)
 
     valid = np.isfinite(lp)
     if np.any(valid):
@@ -225,6 +267,10 @@ def log_posterior_vectorized(
 
     return lp
 
+
+# ---------------------------------------------------------------------------
+# Miscellaneous helpers
+# ---------------------------------------------------------------------------
 
 def _default_log_center(bounds: tuple[float, float]) -> float:
     return 0.5 * (np.log10(bounds[0]) + np.log10(bounds[1]))
@@ -314,8 +360,9 @@ def _tracker_params(
     burn_frac: float,
     postprocess_batch_size: int,
     observations: Sequence[LikelihoodTerm],
+    prior: PriorTerm | None,
 ) -> dict[str, object]:
-    return {
+    params = {
         "active_parameters": ",".join(config["names"]),  # type: ignore[index]
         "fixed_parameters": ",".join(sorted(config.get("fixed_params", {}).keys())),
         "nwalkers": nwalkers,
@@ -324,7 +371,10 @@ def _tracker_params(
         "postprocess_batch_size": postprocess_batch_size,
         "n_parameters": len(config["names"]),  # type: ignore[arg-type]
         "n_observations": observation_count(observations),
+        "prior": prior.summary()if prior is not None else {"kind": "uniform"}
     }
+
+    return params
 
 
 def _build_initial_positions(
@@ -333,6 +383,7 @@ def _build_initial_positions(
     initial_estimates: Mapping[str, float] | None = None,
     initial_spreads: Mapping[str, float] | None = None,
     random_state: np.random.Generator | None = None,
+    prior: PriorTerm | None = None,
 ) -> np.ndarray:
     rng = random_state or np.random.default_rng()
     config = validate_config(config)
@@ -359,7 +410,7 @@ def _build_initial_positions(
         p0[:, index] = np.clip(p0[:, index], np.log10(lo), np.log10(hi))
 
     for _ in range(100):
-        lp = log_prior_vectorized(p0, config)
+        lp = log_prior_vectorized(p0, config, prior=prior)
         invalid = ~np.isfinite(lp)
         if not np.any(invalid):
             return p0
@@ -386,6 +437,10 @@ def _build_initial_positions(
     raise RuntimeError("Failed to generate valid initial walker positions for the supplied config.")
 
 
+# ---------------------------------------------------------------------------
+# Main entry point
+# ---------------------------------------------------------------------------
+
 def run_mcmc(
     *,
     model,
@@ -403,19 +458,21 @@ def run_mcmc(
     random_state: np.random.Generator | None = None,
     postprocess_batch_size: int | None = None,
     tracker=None,
+    prior: PriorTerm | None = None,
 ):
     """Run ensemble MCMC inference with emcee.
 
-    Performs affine-invariant ensemble sampling with automatic thinning, computes posterior
-    samples in linear space, and returns MAP/MLE estimates, BIC, and full sample chains.
+    Performs affine-invariant ensemble sampling with automatic thinning, computes
+    posterior samples in linear space, and returns MAP/MLE estimates, BIC, and
+    full sample chains.
 
     Parameters
     ----------
     model : SurrogateModel
         Neural network surrogate model for predictions.
     config : Mapping[str, object]
-        Configuration dict with 'names' (active params), 'bounds', and optional 'fixed_params'.
-        Built via make_config(), thermal_config(), plasma_config(), etc.
+        Configuration dict with 'names' (active params), 'bounds', and optional
+        'fixed_params'. Built via make_config(), thermal_config(), etc.
     observations : Sequence[Mapping[str, object]], optional
         List of observation dicts (ProfileObservation, GaussianObservation, etc).
         If None, must provide xi_obs, theta_obs, theta_sigma.
@@ -432,18 +489,30 @@ def run_mcmc(
     burn_frac : float, optional
         Fraction of steps to discard (burn-in). Default: 0.25.
     initial_estimates : Mapping[str, float], optional
-        Starting point estimates for parameters (linear space). Default: geometric mean of bounds.
+        Starting point estimates for parameters (linear space).
     initial_spreads : Mapping[str, float], optional
         Initial position spreads in log10 space. Default: 0.5.
     init_theta_log : np.ndarray, optional
         Pre-computed initial walker positions (n_walkers, n_params) in log10 space.
-        If not provided, generated from bounds.
     random_state : np.random.Generator, optional
-        Random number generator for reproducibility. Default: new default_rng().
+        Random number generator for reproducibility.
     postprocess_batch_size : int, optional
-        Batch size for likelihood post-processing (memory optimization). Default: auto-computed.
+        Batch size for likelihood post-processing. Default: auto-computed.
     tracker : MLflowTracker or NullTracker, optional
-        Experiment tracker for logging. Default: NullTracker (no logging).
+        Experiment tracker. Default: NullTracker.
+    prior :Prior or None, optional
+        Physics-informed Gaussian prior built from a double-exponential fit
+        (Eq. 7 of the paper). Constrains (0.79*s0 + r) near D = (4/3)*c^2*AR^-2.
+        Only has effect when both 's0' and 'r' are active parameters (PEALD).
+        For thermal ALD the prior silently returns 0 (flat). Construct via::
+
+            fitter = FitModule()
+            popt, _ = fitter.fit_profile(xi_obs, theta_obs,
+                                          model_type=ModelType.DOUBLE_EXP_STABLE,
+                                          ald_type=ALDType.THERMAL)
+            prior = Prior(c=popt[1], aspect_ratio=1000)
+
+        Default: None (flat uniform prior, original behaviour).
 
     Returns
     -------
@@ -466,36 +535,7 @@ def run_mcmc(
           - 'runtime_seconds': wall-clock inference time
           - 'sampler': emcee.EnsembleSampler instance (full chain history)
           - 'thin': thinning factor applied during post-processing
-
-    Raises
-    ------
-    ValueError
-        If config has no free parameters, no observations provided, or init_theta_log has wrong shape.
-    RuntimeError
-        If unable to generate valid initial walker positions after 100 attempts.
-
-    Examples
-    --------
-    >>> from bipad import make_config, build_surrogate, run_mcmc
-    >>> import numpy as np
-    >>> config = make_config(
-    ...     names=["s0", "k"],
-    ...     bounds={"s0": (1e-6, 1e-1), "k": (1e-3, 1e2)}
-    ... )
-    >>> model = build_surrogate(["s0", "k"])
-    >>> xi_obs = np.linspace(0, 1, 20)
-    >>> theta_obs = np.sin(xi_obs)
-    >>> results = run_mcmc(
-    ...     model=model,
-    ...     config=config,
-    ...     xi_obs=xi_obs,
-    ...     theta_obs=theta_obs,
-    ...     theta_sigma=0.05,
-    ...     nwalkers=32,
-    ...     nsteps=500
-    ... )
-    >>> print(f"MAP: {results['map']}")
-    >>> print(f"BIC: {results['bic']:.3f}")
+          - 'prior': the DoubleExpPrior used (or None)
     """
     import emcee
 
@@ -520,6 +560,7 @@ def run_mcmc(
             initial_estimates=initial_estimates,
             initial_spreads=initial_spreads,
             random_state=random_state,
+            prior=prior,
         )
     else:
         init_theta_log = np.asarray(init_theta_log, dtype=float)
@@ -536,6 +577,7 @@ def run_mcmc(
             burn_frac=burn_frac,
             postprocess_batch_size=postprocess_batch_size,
             observations=observations_list,
+            prior=prior,
         )
     )
     tracker.log_dict(
@@ -553,10 +595,10 @@ def run_mcmc(
             nwalkers,
             ndim,
             log_posterior_vectorized,
-            args=(config, model, observations_list),
+            args=(config, model, observations_list, prior),
             vectorize=True,
         )
-        sampler.run_mcmc(p0, nsteps, progress=True) # can set to True for progress bar
+        sampler.run_mcmc(p0, nsteps, progress=True)
 
         burn = int(burn_frac * nsteps)
         try:
@@ -585,7 +627,6 @@ def run_mcmc(
         acceptance_fraction = float(np.mean(sampler.acceptance_fraction))
         runtime_seconds = time.perf_counter() - start_time
 
-        # Compute posterior standard deviations (uncertainties)
         posterior_std_log = np.std(flat_samples_log, axis=0)
 
         results = {
@@ -609,6 +650,7 @@ def run_mcmc(
             "fixed_params": dict(config.get("fixed_params", {})),
             "runtime_seconds": runtime_seconds,
             "posterior_std_log": posterior_std_log,
+            "double_exp_prior": prior,
         }
 
         tracker.log_metrics(
