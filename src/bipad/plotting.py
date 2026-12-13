@@ -68,7 +68,7 @@ def plot_pairwise_posteriors(
     truths: Mapping[str, float] | None = None,
     bins: int = 50,
     save_path=None,
-    show_plot: bool = True,
+    show_plot: bool = False,
 ):
     """Plot MCMC posterior distributions with adaptive visualization.
 
@@ -171,7 +171,7 @@ def plot_profile_observations(
     truth_profiles: Sequence[Mapping[str, object]] | None = None,
     predicted_profiles: Sequence[Mapping[str, object]] | None = None,
     save_path=None,
-    show_plot: bool = True,
+    show_plot: bool = False,
 ):
     """Plot observed coverage profiles with optional truth and predictions.
 
@@ -246,7 +246,7 @@ def plot_prediction_comparison(
     observations: Sequence[object],
     params: Mapping[str, float],
     save_path=None,
-    show_plot: bool = True,
+    show_plot: bool = False,
 ):
     """Plot model predictions against observations using learned parameters.
 
@@ -378,7 +378,7 @@ def plot_chain_traces(
     results: Mapping[str, object],
     *,
     save_path=None,
-    show_plot: bool = True,
+    show_plot: bool = False,
 ):
     """Plot MCMC chain traces (parameter evolution over iterations).
 
