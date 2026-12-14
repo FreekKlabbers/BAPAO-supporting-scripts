@@ -39,4 +39,3 @@ results = run_mcmc(
 )
 
 print("MAP:", results["map"])
-

@@ -23,12 +23,21 @@ def _write_results_pickle(path: Path, n_cases: int, n_points: int = 2) -> Path:
     Returns:
         Path: The path that was written.
     """
-    settings = {"s0": 1e-2, "r": 1e-5, "d0": 1e-6, "s0_CVD": 1e-7, "AR": 1000, "k": 1e-3}
+    settings = {
+        "s0": 1e-2,
+        "r": 1e-5,
+        "d0": 1e-6,
+        "s0_CVD": 1e-7,
+        "AR": 1000,
+        "k": 1e-3,
+    }
     profile = {
         "xi": list(np.linspace(0.1, 0.8, n_points)),
         "theta": list(np.linspace(0.1, 0.4, n_points)),
     }
-    path.write_bytes(pickle.dumps([(dict(settings), dict(profile)) for _ in range(n_cases)]))
+    path.write_bytes(
+        pickle.dumps([(dict(settings), dict(profile)) for _ in range(n_cases)])
+    )
     return path
 
 
@@ -110,7 +119,9 @@ class TrainModuleTests(unittest.TestCase):
             tmpdir = Path(tmpdir)
             checkpoint = tmpdir / "best.weights.h5"
             checkpoint.write_text("dummy", encoding="utf-8")
-            promoted = promote_best_checkpoint(checkpoint, ("s0", "k", "r"), tmpdir / "models")
+            promoted = promote_best_checkpoint(
+                checkpoint, ("s0", "k", "r"), tmpdir / "models"
+            )
             self.assertTrue(promoted.exists())
             self.assertEqual(promoted.name, "model_final_lbfgs_dnn_plasma.weights.h5")
             self.assertEqual(promoted.read_text(encoding="utf-8"), "dummy")

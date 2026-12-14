@@ -35,7 +35,9 @@ class RegistryTests(unittest.TestCase):
             with self.subTest(active_param_names=active_param_names):
                 spec = MODEL_REGISTRY[active_param_names]
                 self.assertEqual(spec.weight_filename, weight_filename)
-                self.assertEqual(spec.model_columns, model_columns_for(active_param_names))
+                self.assertEqual(
+                    spec.model_columns, model_columns_for(active_param_names)
+                )
 
     def test_registry_accepts_new_parameter_combinations_without_code_changes(self):
         model = RecordingModel()

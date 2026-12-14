@@ -19,7 +19,11 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from bipad.constraints import constraint_s0_gt_d0
-from bipad.likelihoods import GaussianObservation, ProfileObservation, ScaleParameterTransform
+from bipad.likelihoods import (
+    GaussianObservation,
+    ProfileObservation,
+    ScaleParameterTransform,
+)
 from bipad.parameters import validate_config
 
 
@@ -108,10 +112,14 @@ def single_profile_observation(xi_obs, theta_obs, theta_sigma):
     >>> obs.xi_obs.shape
     (50,)
     """
-    return ProfileObservation(xi_obs=xi_obs, theta_obs=theta_obs, theta_sigma=theta_sigma)
+    return ProfileObservation(
+        xi_obs=xi_obs, theta_obs=theta_obs, theta_sigma=theta_sigma
+    )
 
 
-def gaussian_observation(observed, sigma, predictor, *, transform=None, name: str | None = None):
+def gaussian_observation(
+    observed, sigma, predictor, *, transform=None, name: str | None = None
+):
     """Create a scalar Gaussian likelihood observation.
 
     Wraps a scalar measurement and predictor function into a GaussianObservation

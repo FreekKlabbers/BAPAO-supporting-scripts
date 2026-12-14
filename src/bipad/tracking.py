@@ -153,7 +153,9 @@ class MLflowTracker:
 
     def _log_staged_artifact(self, staged_path: Path, artifact_file: str):
         artifact_path = Path(artifact_file).parent
-        artifact_dir = None if str(artifact_path) in {"", "."} else artifact_path.as_posix()
+        artifact_dir = (
+            None if str(artifact_path) in {"", "."} else artifact_path.as_posix()
+        )
         try:
             self.log_artifact(str(staged_path), artifact_path=artifact_dir)
         finally:

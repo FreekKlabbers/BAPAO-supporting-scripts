@@ -91,7 +91,11 @@ def _truth_params_for_config(
     if not isinstance(fixed_params, Mapping):
         raise TypeError("Config 'fixed_params' must be a mapping when provided.")
 
-    missing = [name for name in required if name not in true_params and name not in fixed_params]
+    missing = [
+        name
+        for name in required
+        if name not in true_params and name not in fixed_params
+    ]
     if missing:
         raise ValueError(f"Missing true parameters for synthetic generation: {missing}")
     return {
@@ -115,10 +119,14 @@ def _coerce_profile_sequence(
         and values.size == n_profiles
     ):
         return [np.asarray(item, dtype=dtype) for item in values.tolist()]
-    if isinstance(values, Sequence) and not isinstance(values, (str, bytes, np.ndarray)):
+    if isinstance(values, Sequence) and not isinstance(
+        values, (str, bytes, np.ndarray)
+    ):
         items = list(values)
         if len(items) != n_profiles:
-            raise ValueError(f"Expected {n_profiles} profile entries, received {len(items)}.")
+            raise ValueError(
+                f"Expected {n_profiles} profile entries, received {len(items)}."
+            )
         return [np.asarray(item, dtype=dtype) for item in items]
     return [np.asarray(values, dtype=dtype) for _ in range(n_profiles)]
 

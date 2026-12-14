@@ -18,21 +18,22 @@ from __future__ import annotations
 
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 
 import numpy as np
 
 from bipad.likelihoods import LikelihoodTerm, coerce_likelihood_term
 from bipad.parameters import resolve_config_param_names, validate_config
-from bipad.tracking import NullTracker
 from bipad.priors import PriorTerm
-
+from bipad.tracking import NullTracker
 
 # ---------------------------------------------------------------------------
 # Parameter unpacking helpers
 # ---------------------------------------------------------------------------
 
-def unpack_theta(theta_batch: np.ndarray, param_names: Sequence[str]) -> dict[str, np.ndarray]:
+
+def unpack_theta(
+    theta_batch: np.ndarray, param_names: Sequence[str]
+) -> dict[str, np.ndarray]:
     """Convert log10-space parameter batch to linear space.
 
     Parameters
@@ -85,7 +86,8 @@ def resolve_parameter_batch(
             array = np.repeat(array, n_walkers)
         elif array.size != n_walkers:
             raise ValueError(
-                f"Fixed parameter '{name}' has length {array.size}, expected 1 or {n_walkers}."
+                f"Fixed parameter '{name}' has length {array.size}, "
+                f"expected 1 or {n_walkers}."
             )
         resolved[name] = array
 
@@ -95,6 +97,7 @@ def resolve_parameter_batch(
 # ---------------------------------------------------------------------------
 # Log-prior
 # ---------------------------------------------------------------------------
+
 
 def log_prior_vectorized(
     theta_batch: np.ndarray,
@@ -163,6 +166,7 @@ def log_prior_vectorized(
 # Observation normalisation helpers
 # ---------------------------------------------------------------------------
 
+
 def _normalize_observation(observation: Mapping[str, object]) -> dict[str, object]:
     normalized = dict(observation)
     normalized["xi_obs"] = np.asarray(observation["xi_obs"], dtype=float)
@@ -181,7 +185,8 @@ def _normalize_observations(
     if observations is None:
         if xi_obs is None or theta_obs is None or theta_sigma is None:
             raise ValueError(
-                "Provide either 'observations' or the trio 'xi_obs', 'theta_obs', 'theta_sigma'."
+                "Provide either 'observations' or the trio "
+                "'xi_obs', 'theta_obs', 'theta_sigma'."
             )
         observations = [
             {
@@ -197,6 +202,7 @@ def _normalize_observations(
 # ---------------------------------------------------------------------------
 # Log-likelihood and log-posterior
 # ---------------------------------------------------------------------------
+
 
 def log_likelihood_vectorized(
     theta_batch: np.ndarray,
@@ -264,7 +270,9 @@ def log_posterior_vectorized(
 
     valid = np.isfinite(lp)
     if np.any(valid):
-        lp[valid] += log_likelihood_vectorized(theta_batch[valid], model, observations, config)
+        lp[valid] += log_likelihood_vectorized(
+            theta_batch[valid], model, observations, config
+        )
 
     return lp
 
@@ -272,6 +280,7 @@ def log_posterior_vectorized(
 # ---------------------------------------------------------------------------
 # Miscellaneous helpers
 # ---------------------------------------------------------------------------
+
 
 def _default_log_center(bounds: tuple[float, float]) -> float:
     return 0.5 * (np.log10(bounds[0]) + np.log10(bounds[1]))
@@ -316,15 +325,20 @@ def _batched_log_likelihood(
     for start in range(0, theta_batch.shape[0], batch_size):
         stop = min(start + batch_size, theta_batch.shape[0])
         chunks.append(
-            log_likelihood_vectorized(theta_batch[start:stop], model, observations, config)
+            log_likelihood_vectorized(
+                theta_batch[start:stop], model, observations, config
+            )
         )
     return np.concatenate(chunks, axis=0) if chunks else np.empty(0, dtype=float)
 
 
-def compute_bic(max_log_likelihood: float, n_parameters: int, n_observations: int) -> float | None:
+def compute_bic(
+    max_log_likelihood: float, n_parameters: int, n_observations: int
+) -> float | None:
     """Compute Bayesian Information Criterion for model comparison.
 
-    BIC = k*ln(n) - 2*ln(L_max), where k=n_parameters, n=n_observations, L_max=max likelihood.
+    BIC = k*ln(n) - 2*ln(L_max), where k=n_parameters, n=n_observations,
+    L_max=max likelihood.
     Lower BIC indicates better fit (penalizing model complexity).
 
     Parameters
@@ -372,7 +386,7 @@ def _tracker_params(
         "postprocess_batch_size": postprocess_batch_size,
         "n_parameters": len(config["names"]),  # type: ignore[arg-type]
         "n_observations": observation_count(observations),
-        "prior": prior.summary()if prior is not None else {"kind": "uniform"}
+        "prior": prior.summary() if prior is not None else {"kind": "uniform"},
     }
 
     return params
@@ -435,12 +449,15 @@ def _build_initial_positions(
                     np.log10(hi),
                 )
 
-    raise RuntimeError("Failed to generate valid initial walker positions for the supplied config.")
+    raise RuntimeError(
+        "Failed to generate valid initial walker positions for the supplied config."
+    )
 
 
 # ---------------------------------------------------------------------------
 # Main entry point
 # ---------------------------------------------------------------------------
+
 
 def run_mcmc(
     *,
@@ -584,7 +601,9 @@ def run_mcmc(
     tracker.log_dict(
         {
             "config": _serialize_config(config),
-            "observations": [observation.summary() for observation in observations_list],
+            "observations": [
+                observation.summary() for observation in observations_list
+            ],
         },
         "bipad_run_config.json",
     )

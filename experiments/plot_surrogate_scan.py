@@ -5,13 +5,13 @@ matches randomly selected profiles from ``data/surrogate_dataset``.
 
 Example
 -------
-python examples/plot_surrogate_scan.py --dataset-name r_d0 --dataset-kind full --n-plots 12
+python examples/plot_surrogate_scan.py --dataset-name r_d0 --dataset-kind full \
+    --n-plots 12
 """
 
 from __future__ import annotations
 
 import argparse
-import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -24,11 +24,9 @@ from bipad.train import (
     _resolve_dataset_paths,
 )
 
-# for default data directory and to resolve dataset paths
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SRC_ROOT = REPO_ROOT / "src"
-if str(SRC_ROOT) not in sys.path:
-    sys.path.insert(0, str(SRC_ROOT))
+
+# for default data directory and to resolve dataset paths
 
 DATASET_PARAMETER_MAP = {
     "s_CVD": "s0_CVD",
@@ -87,7 +85,10 @@ def parse_args() -> argparse.Namespace:
         "--save-path",
         type=Path,
         default=None,
-        help="Optional output image path. Defaults to output/surrogate_scan_<kind>_<name>.png.",
+        help=(
+            "Optional output image path. "
+            "Defaults to output/surrogate_scan_<kind>_<name>.png."
+        ),
     )
     return parser.parse_args()
 
@@ -103,7 +104,9 @@ def main() -> None:
     results = SurrogatePickleDataset._load_pickle(results_path)
 
     active_param_names = _active_params_from_dataset_name(args.dataset_name)
-    dataset_label = f"{args.dataset_kind}_{args.dataset_name} ({', '.join(active_param_names)})"
+    dataset_label = (
+        f"{args.dataset_kind}_{args.dataset_name} ({', '.join(active_param_names)})"
+    )
     fig, mses = _build_scan_figure(
         results,
         active_param_names=active_param_names,
@@ -117,7 +120,10 @@ def main() -> None:
         save_path = (
             REPO_ROOT
             / "output"
-            / f"surrogate_scan_{args.dataset_kind}_{args.dataset_name}_n{args.n_plots}.png"
+            / (
+                f"surrogate_scan_{args.dataset_kind}_{args.dataset_name}"
+                f"_n{args.n_plots}.png"
+            )
         )
     save_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(save_path, dpi=800, bbox_inches="tight")

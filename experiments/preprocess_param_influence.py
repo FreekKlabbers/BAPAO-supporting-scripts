@@ -36,8 +36,11 @@ def detect_parameters(df: pd.DataFrame) -> list[str]:
     return sorted(params)
 
 
-def determine_parameter_influence(df: pd.DataFrame, params: list[str], output_dir: Path):
-    """Determine wether the extra parameters (r, d0, CVD) actually contribute to the model in any way."""
+def determine_parameter_influence(
+    df: pd.DataFrame, params: list[str], output_dir: Path
+):
+    """Determine wether the extra parameters (r, d0, CVD) actually contribute to the
+    model in any way."""
     # if this is the base case, there is no comparison, stop function
     if len(params) <= 2 or len(params) >= 4:
         return
@@ -145,7 +148,10 @@ def main():
     )
 
     parser.add_argument(
-        "--param-influence", type=bool, default=True, help="Wether to run param analysis"
+        "--param-influence",
+        type=bool,
+        default=True,
+        help="Wether to run param analysis",
     )
 
     args = parser.parse_args()
@@ -159,8 +165,14 @@ def main():
     df = pd.read_csv(input_path)
 
     # Check for grouping columns
-    if "parameter_combination" not in df.columns or "observation_count" not in df.columns:
-        print("Error: CSV must have 'parameter_combination' and 'observation_count' columns.")
+    if (
+        "parameter_combination" not in df.columns
+        or "observation_count" not in df.columns
+    ):
+        print(
+            "Error: CSV must have 'parameter_combination' and "
+            "'observation_count' columns."
+        )
         sys.exit(1)
 
     # Get unique combinations
@@ -191,7 +203,9 @@ def main():
                     results.append(updated)
 
     if results:
-        pd.concat(results).to_csv(args.output_dir / "batch_analysis_results.csv", index=False)
+        pd.concat(results).to_csv(
+            args.output_dir / "batch_analysis_results.csv", index=False
+        )
     print(f"\n✓ Analysis complete. Plots saved to: {args.output_dir}")
 
 

@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+from test_mcmc import FakeEnsembleSampler
 
 from bipad.thermal_workflow import (
     compare_bic_runs,
@@ -13,7 +14,6 @@ from bipad.thermal_workflow import (
     run_thermal_bic_comparison,
 )
 from bipad.tracking import NullTracker
-from test_mcmc import FakeEnsembleSampler
 
 
 class DummySurrogateModel:
@@ -23,7 +23,9 @@ class DummySurrogateModel:
         s0 = np.asarray(params["s0"], dtype=float).reshape(-1, 1)
         k = np.asarray(params["k"], dtype=float).reshape(-1, 1)
         d0 = np.asarray(params.get("d0", np.zeros_like(s0)), dtype=float).reshape(-1, 1)
-        prediction = np.clip(s0 * first_value - 0.05 * np.outer(k[:, 0], xi) + 0.01 * d0, 0.0, 1.0)
+        prediction = np.clip(
+            s0 * first_value - 0.05 * np.outer(k[:, 0], xi) + 0.01 * d0, 0.0, 1.0
+        )
         return xi, prediction
 
 
@@ -44,7 +46,9 @@ class DummyPhysicsModel:
 class ThermalWorkflowTests(unittest.TestCase):
     def test_load_thermal_profile_csv_reads_real_dataset(self):
         repo_root = Path(__file__).resolve().parents[1]
-        dataset = load_thermal_profile_csv(repo_root / "data" / "thermal" / "TMA_Arts.csv")
+        dataset = load_thermal_profile_csv(
+            repo_root / "data" / "thermal" / "TMA_Arts.csv"
+        )
 
         self.assertEqual(dataset["dataset_name"], "TMA_Arts")
         self.assertGreater(dataset["num_points"], 10)
@@ -112,7 +116,9 @@ class ThermalWorkflowTests(unittest.TestCase):
 
             self.assertIn("comparison", results)
             self.assertEqual(set(results["runs"]), {"thermal_sk", "thermal_skd0"})
-            self.assertTrue((Path(results["output_dir"]) / "bic_comparison.png").exists())
+            self.assertTrue(
+                (Path(results["output_dir"]) / "bic_comparison.png").exists()
+            )
         finally:
             shutil.rmtree(case_dir, ignore_errors=True)
 

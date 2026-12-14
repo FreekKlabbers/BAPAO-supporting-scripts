@@ -44,7 +44,9 @@ DEFAULT_K_RANGE = (-5.0, 1.0)
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Evaluate surrogate models on per-profile error.")
+    parser = argparse.ArgumentParser(
+        description="Evaluate surrogate models on per-profile error."
+    )
     parser.add_argument(
         "--profiles",
         type=int,
@@ -78,7 +80,10 @@ def parse_args() -> argparse.Namespace:
         "--split-seed",
         type=int,
         default=None,
-        help="Seed used to split surrogate dataset into train/val/test. Required with --use-dataset-test.",
+        help=(
+            "Seed used to split surrogate dataset into train/val/test. "
+            "Required with --use-dataset-test."
+        ),
     )
     parser.add_argument(
         "--validation-fraction",
@@ -152,7 +157,9 @@ def evaluate_surrogate_profile(
     }
 
 
-def aggregate_profile_metrics(profile_metrics: list[dict[str, float]]) -> dict[str, Any]:
+def aggregate_profile_metrics(
+    profile_metrics: list[dict[str, float]],
+) -> dict[str, Any]:
     maes = np.array([m["mae"] for m in profile_metrics], dtype=np.float64)
     rmses = np.array([m["rmse"] for m in profile_metrics], dtype=np.float64)
     return {
@@ -190,7 +197,9 @@ def evaluate_on_synthetic_profiles(
         _, theta_true = physics.evaluate(xi, **true_params)
         if noise > 0.0:
             theta_true = theta_true + rng.normal(0.0, noise, size=theta_true.shape)
-        profile_metrics.append(evaluate_surrogate_profile(surrogate, xi, true_params, theta_true))
+        profile_metrics.append(
+            evaluate_surrogate_profile(surrogate, xi, true_params, theta_true)
+        )
 
     summary = aggregate_profile_metrics(profile_metrics)
     summary.update(
@@ -223,10 +232,7 @@ def evaluate_on_dataset_test(
     for sample in load_results_from_indices(dataset):
         xi = np.asarray(sample[1]["xi"], dtype=np.float64)
         theta_true = np.asarray(sample[1]["theta"], dtype=np.float64)
-        if theta_true.ndim == 1:
-            theta_profiles = [theta_true]
-        else:
-            theta_profiles = list(theta_true)
+        theta_profiles = [theta_true] if theta_true.ndim == 1 else list(theta_true)
 
         params = {
             name: float(sample[0][dataset_param_name(name)])
@@ -236,7 +242,9 @@ def evaluate_on_dataset_test(
         params["k"] = float(sample[0]["k"])
 
         for theta_profile in theta_profiles:
-            profile_metrics.append(evaluate_surrogate_profile(surrogate, xi, params, theta_profile))
+            profile_metrics.append(
+                evaluate_surrogate_profile(surrogate, xi, params, theta_profile)
+            )
 
     summary = aggregate_profile_metrics(profile_metrics)
     summary.update(
@@ -297,7 +305,9 @@ def main() -> None:
                 test_fraction=args.test_fraction,
                 seed=args.split_seed,
             )
-            summary = evaluate_on_dataset_test(active_param_names, surrogate, dynamic_test)
+            summary = evaluate_on_dataset_test(
+                active_param_names, surrogate, dynamic_test
+            )
         else:
             summary = evaluate_on_synthetic_profiles(
                 active_param_names,

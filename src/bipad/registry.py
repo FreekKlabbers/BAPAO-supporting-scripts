@@ -18,14 +18,18 @@ Key Classes:
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 import numpy as np
 
 from bipad.architectures import build_parameterized_dnn
-from bipad.parameters import canonicalize_param_names, model_columns_for, resolve_config_param_names
+from bipad.parameters import (
+    canonicalize_param_names,
+    model_columns_for,
+    resolve_config_param_names,
+)
 from bipad.surrogates import SurrogateModel
 
 ModelBuilder = Callable[[tuple[str, ...]], object]
@@ -156,7 +160,8 @@ def register_model_spec(
     param_names : str or Sequence[str]
         Parameter names (e.g., 's0', 'k', 'd0'). Canonicalized and stored as tuple.
     model_columns : tuple[str, ...], optional
-        Input feature names for neural network. If None, auto-generated from param_names.
+        Input feature names for neural network. If None, auto-generated from
+        param_names.
     weight_filename : str, optional
         Filename of trained weights (e.g., 'model_thermal.h5'). If None,
         model_instance must be registered separately.
@@ -255,7 +260,8 @@ def _load_model(spec: ModelSpec):
 
     if spec.weight_filename is None:
         raise FileNotFoundError(
-            f"No weight file is configured for parameter set {spec.active_param_names}. "
+            "No weight file is configured for parameter set "
+            f"{spec.active_param_names}. "
             "Register a trained model or add a matching weight file."
         )
 
@@ -273,11 +279,14 @@ def _load_model(spec: ModelSpec):
 
     raise FileNotFoundError(
         f"No weights found for parameter set {spec.active_param_names}. "
-        f"Looked for '{spec.weight_filename}' in {[str(path.parent) for path in spec.candidate_paths()]}"
+        f"Looked for '{spec.weight_filename}' in "
+        f"{[str(path.parent) for path in spec.candidate_paths()]}"
     )
 
 
-def build_surrogate(param_names, fixed_params: dict[str, float] | None = None) -> SurrogateModel:
+def build_surrogate(
+    param_names, fixed_params: dict[str, float] | None = None
+) -> SurrogateModel:
     """Build a SurrogateModel from registry specifications.
 
     Main factory function for creating surrogate models. Looks up registered
@@ -308,7 +317,9 @@ def build_surrogate(param_names, fixed_params: dict[str, float] | None = None) -
     --------
     >>> config = {'names': ['s0', 'k'], 'bounds': {...}}
     >>> surrogate = build_surrogate(config)  # doctest: +SKIP
-    >>> xi, theta = surrogate.evaluate(xi=np.array([0.5]), s0=0.8, k=50)  # doctest: +SKIP
+    >>> xi, theta = surrogate.evaluate(  # doctest: +SKIP
+    ...     xi=np.array([0.5]), s0=0.8, k=50
+    ... )
     """
     if isinstance(param_names, dict):
         key = resolve_config_param_names(param_names)
@@ -317,7 +328,9 @@ def build_surrogate(param_names, fixed_params: dict[str, float] | None = None) -
 
     if key not in MODEL_REGISTRY:
         available = ", ".join(str(entry) for entry in sorted(MODEL_REGISTRY))
-        raise ValueError(f"No surrogate model is registered for {key}. Available: {available}")
+        raise ValueError(
+            f"No surrogate model is registered for {key}. Available: {available}"
+        )
 
     spec = MODEL_REGISTRY[key]
     model = _load_model(spec)
@@ -345,7 +358,9 @@ def available_models() -> dict[tuple[str, ...], str]:
     ('s0', 'k'): Bundled thermal surrogate
     ('s0', 'k', 'd0'): Bundled desorption surrogate
     """
-    return {key: spec.description or "registered" for key, spec in MODEL_REGISTRY.items()}
+    return {
+        key: spec.description or "registered" for key, spec in MODEL_REGISTRY.items()
+    }
 
 
 register_model_spec(

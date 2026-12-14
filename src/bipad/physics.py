@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import multiprocessing
 import os
-from typing import Any, Optional
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -122,10 +122,10 @@ class DoseBasedContinuumUnified:
         self.dim_dose = dim_dose
         self.AR = AR
 
-        self.xi: Optional[NDArray[np.float64]] = None
-        self.theta_ald: Optional[NDArray[np.float64]] = None
-        self.h_cvd: Optional[NDArray[np.float64]] = None
-        self.theta_total: Optional[NDArray[np.float64]] = None
+        self.xi: NDArray[np.float64] | None = None
+        self.theta_ald: NDArray[np.float64] | None = None
+        self.h_cvd: NDArray[np.float64] | None = None
+        self.theta_total: NDArray[np.float64] | None = None
 
     def _build_transport_matrix_sparse(self, N, dx, free_sites, alpha, beta, nu, AR):
         """Construct sparse transport matrix for unified physics.
@@ -228,7 +228,9 @@ class DoseBasedContinuumUnified:
             free_sites = 1.0 - theta_ald
 
             # Transport solve for precursor concentration
-            A_mat, b = self._build_transport_matrix_sparse(N, dx, free_sites, alpha, beta, nu, ar)
+            A_mat, b = self._build_transport_matrix_sparse(
+                N, dx, free_sites, alpha, beta, nu, ar
+            )
             n = spsolve(A_mat, b)
 
             # ALD (Implicit Euler - unconditionally stable, naturally bounded [0, 1])

@@ -14,9 +14,9 @@ import matplotlib
 
 # Use a headless-safe backend so animation rendering works in batch mode.
 matplotlib.use("Agg")
-import matplotlib.animation as animation
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib import animation
 from scipy.stats import gaussian_kde
 
 
@@ -51,7 +51,9 @@ def choose_walker_indices(
     """
     log_prob = np.asarray(log_prob, dtype=float)
     if log_prob.ndim != 2:
-        raise ValueError(f"log_prob must have shape (nsteps, nwalkers), got {log_prob.shape}.")
+        raise ValueError(
+            f"log_prob must have shape (nsteps, nwalkers), got {log_prob.shape}."
+        )
 
     nwalkers = int(log_prob.shape[1])
     if walker_indices is not None:
@@ -60,7 +62,9 @@ def choose_walker_indices(
         for raw_index in walker_indices:
             index = int(raw_index)
             if index < 0 or index >= nwalkers:
-                raise ValueError(f"Walker index {index} is out of range for {nwalkers} walkers.")
+                raise ValueError(
+                    f"Walker index {index} is out of range for {nwalkers} walkers."
+                )
             if index not in seen:
                 deduped.append(index)
                 seen.add(index)
@@ -73,10 +77,7 @@ def choose_walker_indices(
     if strategy not in {"final", "max"}:
         raise ValueError("strategy must be either 'final' or 'max'.")
 
-    if strategy == "final":
-        score = log_prob[-1]
-    else:
-        score = np.max(log_prob, axis=0)
+    score = log_prob[-1] if strategy == "final" else np.max(log_prob, axis=0)
 
     finite_mask = np.isfinite(score)
     if not np.any(finite_mask):
@@ -168,7 +169,8 @@ def evaluate_profiles_for_frames(
 
     if chain_log.ndim != 3:
         raise ValueError(
-            f"chain_log must have shape (nsteps, nwalkers, ndim), got {chain_log.shape}."
+            "chain_log must have shape (nsteps, nwalkers, ndim), "
+            f"got {chain_log.shape}."
         )
     if chain_log.shape[2] != len(parameter_names):
         raise ValueError(
@@ -185,7 +187,10 @@ def evaluate_profiles_for_frames(
 
     for frame_pos, step in enumerate(frame_indices):
         theta_log = chain_log[step, walker_indices, :]
-        params = {name: 10 ** theta_log[:, index] for index, name in enumerate(parameter_names)}
+        params = {
+            name: 10 ** theta_log[:, index]
+            for index, name in enumerate(parameter_names)
+        }
 
         for name, value in fixed_params.items():
             values = np.atleast_1d(np.asarray(value, dtype=float))
@@ -193,7 +198,8 @@ def evaluate_profiles_for_frames(
                 values = np.repeat(values, ntracked)
             elif values.size != ntracked:
                 raise ValueError(
-                    f"Fixed parameter '{name}' has length {values.size}, expected 1 or {ntracked}."
+                    f"Fixed parameter '{name}' has length {values.size}, "
+                    f"expected 1 or {ntracked}."
                 )
             params[name] = values
 
@@ -317,9 +323,13 @@ def create_thermal_walker_animation(
         )
 
     colors = plt.cm.viridis(np.linspace(0.15, 0.85, len(walker_indices)))
-    fig, (ax_profile, ax_param) = plt.subplots(1, 2, figsize=(13, 5.5), layout="constrained")
+    fig, (ax_profile, ax_param) = plt.subplots(
+        1, 2, figsize=(13, 5.5), layout="constrained"
+    )
 
-    ax_profile.scatter(xi_obs, theta_obs, color="black", s=18, alpha=0.85, label="Observed")
+    ax_profile.scatter(
+        xi_obs, theta_obs, color="black", s=18, alpha=0.85, label="Observed"
+    )
     if reference_profile is not None:
         ax_profile.plot(
             xi_obs,
@@ -344,7 +354,7 @@ def create_thermal_walker_animation(
     current_points = []
     walker_labels = [f"walker {index}" for index in walker_indices]
 
-    for color, label in zip(colors, walker_labels):
+    for color, _label in zip(colors, walker_labels):
         (profile_line,) = ax_profile.plot([], [], color=color, linewidth=2.1)
         (path_line,) = ax_param.plot([], [], color=color, linewidth=1.6, alpha=0.9)
         (current_point,) = ax_param.plot([], [], "o", color=color, markersize=7)
@@ -413,10 +423,20 @@ def create_thermal_walker_animation(
     xlim = (x_bounds[0] - x_pad, x_bounds[1] + x_pad)
     ylim = (y_bounds[0] - y_pad, y_bounds[1] + y_pad)
 
-    if posterior_density_samples_log is not None and np.size(posterior_density_samples_log) > 0:
-        posterior_density_samples_log = np.asarray(posterior_density_samples_log, dtype=float)
-        if posterior_density_samples_log.ndim != 2 or posterior_density_samples_log.shape[1] != 2:
-            raise ValueError("posterior_density_samples_log must have shape (n_samples, 2).")
+    if (
+        posterior_density_samples_log is not None
+        and np.size(posterior_density_samples_log) > 0
+    ):
+        posterior_density_samples_log = np.asarray(
+            posterior_density_samples_log, dtype=float
+        )
+        if (
+            posterior_density_samples_log.ndim != 2
+            or posterior_density_samples_log.shape[1] != 2
+        ):
+            raise ValueError(
+                "posterior_density_samples_log must have shape (n_samples, 2)."
+            )
         X, Y, Z = _posterior_density_grid(
             posterior_density_samples_log,
             xlim=xlim,
@@ -424,11 +444,17 @@ def create_thermal_walker_animation(
         )
         positive = Z[np.isfinite(Z) & (Z > 0)]
         if positive.size > 0:
-            density_levels = np.linspace(float(np.min(positive)), float(np.max(positive)), 16)
+            density_levels = np.linspace(
+                float(np.min(positive)), float(np.max(positive)), 16
+            )
             density_levels = np.unique(density_levels)
             if density_levels.size >= 2:
-                ax_param.contourf(X, Y, Z, levels=density_levels, cmap="Blues", alpha=0.85)
-                contour_levels = density_levels[-4:] if density_levels.size >= 4 else density_levels
+                ax_param.contourf(
+                    X, Y, Z, levels=density_levels, cmap="Blues", alpha=0.85
+                )
+                contour_levels = (
+                    density_levels[-4:] if density_levels.size >= 4 else density_levels
+                )
                 ax_param.contour(
                     X,
                     Y,
@@ -442,10 +468,14 @@ def create_thermal_walker_animation(
     ax_profile.set_xlim(float(np.min(xi_obs)), float(np.max(xi_obs)))
     y_all = [float(np.min(theta_obs)), float(np.max(theta_obs))]
     if reference_profile is not None:
-        y_all.extend([float(np.min(reference_profile)), float(np.max(reference_profile))])
+        y_all.extend(
+            [float(np.min(reference_profile)), float(np.max(reference_profile))]
+        )
     if true_profile is not None:
         y_all.extend([float(np.min(true_profile)), float(np.max(true_profile))])
-    y_all.extend([float(np.min(profile_predictions)), float(np.max(profile_predictions))])
+    y_all.extend(
+        [float(np.min(profile_predictions)), float(np.max(profile_predictions))]
+    )
     y_min = min(y_all)
     y_max = max(y_all)
     y_pad_profile = 0.08 * max(y_max - y_min, 1e-3)
@@ -488,7 +518,9 @@ def create_thermal_walker_animation(
 
             s0_value = 10 ** chain_log[step, walker_index, 0]
             k_value = 10 ** chain_log[step, walker_index, 1]
-            profile_status.append(f"walker {walker_index}: s0={s0_value:.2e}, k={k_value:.2e}")
+            profile_status.append(
+                f"walker {walker_index}: s0={s0_value:.2e}, k={k_value:.2e}"
+            )
 
         # profile_text.set_text("\n".join(profile_status))
         step_text.set_text(f"frame {frame_pos + 1}/{frame_indices.size}")

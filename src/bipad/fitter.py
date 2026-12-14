@@ -12,6 +12,7 @@ popt, results = fit_profile(
         ald_type = ALDType.THERMAL)
 
 """
+
 from enum import Enum
 
 import numpy as np
@@ -86,7 +87,7 @@ class FitModule:
         return stick_recomb, stick_dose
 
     def _determine_value_from_sigmoid_fit(self, popt):
-        d_top, d_base, x50, w = popt
+        d_top, d_base, _x50, w = popt
         slope_at_50 = abs((d_top - d_base) / (4 * w))
         slope = slope_at_50 / self.AR
         return slope**2 * 13.9  # K. Arts approximation
@@ -100,7 +101,8 @@ class FitModule:
     ):
         try:
             # Set bounds to prevent physical impossibility
-            # x50 can be slightly outside [0,1] if the front hasn't entered or has passed
+            # x50 can be slightly outside [0,1] if the front hasn't entered or has
+            # passed
             lower_bounds = [0] * len(model_type.initial_guess)
             if model_type == ModelType.DOUBLE_EXP_STABLE:
                 lower_bounds = [

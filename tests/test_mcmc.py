@@ -12,7 +12,12 @@ from bipad.mcmc import (
     run_mcmc,
     unpack_theta,
 )
-from bipad.presets import gaussian_observation, make_config, paired_profile_observations, single_profile_observation
+from bipad.presets import (
+    gaussian_observation,
+    make_config,
+    paired_profile_observations,
+    single_profile_observation,
+)
 
 
 class DummyModel:
@@ -140,12 +145,12 @@ class MCMCTests(unittest.TestCase):
         observations = paired_profile_observations(
             xi_obs=xi_obs,
             profiles_obs=(
-                model.evaluate(xi_obs, s0=np.array([1e-4]), k=np.array([2e-1]), r=np.array([1e-6]))[
-                    1
-                ],
-                model.evaluate(xi_obs, s0=np.array([1e-4]), k=np.array([4e-1]), r=np.array([1e-6]))[
-                    1
-                ],
+                model.evaluate(
+                    xi_obs, s0=np.array([1e-4]), k=np.array([2e-1]), r=np.array([1e-6])
+                )[1],
+                model.evaluate(
+                    xi_obs, s0=np.array([1e-4]), k=np.array([4e-1]), r=np.array([1e-6])
+                )[1],
             ),
             sigma_profiles=0.05,
             dose_ratio=2.0,
@@ -186,7 +191,9 @@ class MCMCTests(unittest.TestCase):
         observations = [
             single_profile_observation(
                 xi_obs,
-                model.evaluate(xi_obs, s0=np.array([1e-4]), k=np.array([2e-1]), r=np.array([1e-6]))[1],
+                model.evaluate(
+                    xi_obs, s0=np.array([1e-4]), k=np.array([2e-1]), r=np.array([1e-6])
+                )[1],
                 0.05,
             ),
             gaussian_observation(
@@ -217,7 +224,9 @@ class MCMCTests(unittest.TestCase):
         observations = [
             single_profile_observation(
                 xi_obs,
-                model.evaluate(xi_obs, s0=np.array([1e-4]), k=np.array([2e-1]), r=np.array([1e-6]))[1],
+                model.evaluate(
+                    xi_obs, s0=np.array([1e-4]), k=np.array([2e-1]), r=np.array([1e-6])
+                )[1],
                 0.05,
             ),
             gaussian_observation(

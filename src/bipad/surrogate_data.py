@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Union
 
 import numpy as np
 
@@ -30,7 +29,7 @@ def _log_uniform_sample(low: float, high: float, rng: np.random.Generator) -> fl
 
 def sample_multirange(
     config: Sequence[dict[str, float]],
-    rng: Union[np.random.Generator, None] = None,
+    rng: np.random.Generator | None = None,
 ) -> float:
     """Sample a value from mixed log-uniform buckets."""
     rng = rng or np.random.default_rng()
@@ -47,19 +46,19 @@ def generate_surrogate_settings(
     num_datapoints: int,
     *,
     ar: int = 1000,
-    inactive_r_k_sampler: Union[Callable[[np.random.Generator], float], None] = None,
-    active_r_k_sampler: Union[
-        Callable[[np.random.Generator, dict[str, float]], float], None
-    ] = None,
-    rng: Union[np.random.Generator, None] = None,
+    inactive_r_k_sampler: Callable[[np.random.Generator], float] | None = None,
+    active_r_k_sampler: Callable[[np.random.Generator, dict[str, float]], float]
+    | None = None,
+    rng: np.random.Generator | None = None,
 ) -> list[dict[str, float]]:
     """Generate a list of surrogate training settings dictionaries."""
     rng = rng or np.random.default_rng()
 
     if inactive_r_k_sampler is None:
-        inactive_r_k_sampler = lambda random_state: float(
-            1.0 / 8.0 * _log_uniform_sample(-1, 1, random_state)
-        )
+
+        def inactive_r_k_sampler(random_state: np.random.Generator) -> float:
+            """Default k sampler when recombination is inactive."""
+            return float(1.0 / 8.0 * _log_uniform_sample(-1, 1, random_state))
 
     if active_r_k_sampler is None:
 
@@ -67,7 +66,9 @@ def generate_surrogate_settings(
             random_state: np.random.Generator, settings: dict[str, float]
         ) -> float:
             return float(
-                1 / 8 + (settings["r"] / settings["s0"]) * _log_uniform_sample(-2, 2, random_state)
+                1 / 8
+                + (settings["r"] / settings["s0"])
+                * _log_uniform_sample(-2, 2, random_state)
             )
 
         active_r_k_sampler = default_active_r_k_sampler
@@ -85,7 +86,9 @@ def generate_surrogate_settings(
             settings_copy["k"] = active_r_k_sampler(rng, settings_copy)
 
         settings_copy["d0"] = (
-            0.0 if not activation_dict.get("d0", False) else _log_uniform_sample(-8, -5, rng)
+            0.0
+            if not activation_dict.get("d0", False)
+            else _log_uniform_sample(-8, -5, rng)
         )
         settings_copy["s0_CVD"] = (
             0.0

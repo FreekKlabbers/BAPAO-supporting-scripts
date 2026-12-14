@@ -1,16 +1,12 @@
 from __future__ import annotations
 
 import argparse
-import sys
 from pathlib import Path
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-SRC_ROOT = REPO_ROOT / "src"
-if str(SRC_ROOT) not in sys.path:
-    sys.path.insert(0, str(SRC_ROOT))
 
 from bipad import MLflowTracker, NullTracker
 from bipad.thermal_workflow import run_thermal_bic_comparison
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def parse_args():
@@ -21,20 +17,33 @@ def parse_args():
         "--dataset",
         type=Path,
         default=REPO_ROOT / "data" / "thermal" / "TMA_Ylilammi_zero_pad.csv",
-        help="Path to a thermal CSV dataset with Distance and Normalized signal columns.",
+        help=(
+            "Path to a thermal CSV dataset with Distance and Normalized signal columns."
+        ),
     )
-    parser.add_argument("--theta-sigma", type=float, default=0.03, help="Observation noise sigma.")
+    parser.add_argument(
+        "--theta-sigma", type=float, default=0.03, help="Observation noise sigma."
+    )
     parser.add_argument(
         "--ar", type=int, default=1000, help="Aspect ratio used in the physics model."
     )
-    parser.add_argument("--nwalkers", type=int, default=64, help="Number of emcee walkers.")
-    parser.add_argument("--nsteps", type=int, default=4000, help="Number of MCMC steps.")
-    parser.add_argument("--burn-frac", type=float, default=0.25, help="Burn-in fraction.")
+    parser.add_argument(
+        "--nwalkers", type=int, default=64, help="Number of emcee walkers."
+    )
+    parser.add_argument(
+        "--nsteps", type=int, default=4000, help="Number of MCMC steps."
+    )
+    parser.add_argument(
+        "--burn-frac", type=float, default=0.25, help="Burn-in fraction."
+    )
     parser.add_argument(
         "--postprocess-batch-size",
         type=int,
         default=None,
-        help="Optional batch size for post-run likelihood scoring. Lower this if you hit RAM limits.",
+        help=(
+            "Optional batch size for post-run likelihood scoring. "
+            "Lower this if you hit RAM limits."
+        ),
     )
     parser.add_argument(
         "--output-dir",
@@ -87,7 +96,8 @@ def main():
             import mlflow
         except ImportError as exc:
             raise SystemExit(
-                "MLflow is not installed. Install the tracking extra or rerun with --skip-mlflow."
+                "MLflow is not installed. Install the tracking extra or rerun with "
+                "--skip-mlflow."
             ) from exc
 
         if args.tracking_uri is not None:

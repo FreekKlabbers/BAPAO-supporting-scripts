@@ -65,7 +65,8 @@ def compute_error_metrics(df: pd.DataFrame, params: list[str]) -> pd.DataFrame:
 
         # Log10 error (orders of magnitude)
         df[f"{var}_log_err"] = np.abs(
-            np.log10(df[pred_col].clip(lower=1e-12)) - np.log10(df[true_col].clip(lower=1e-12))
+            np.log10(df[pred_col].clip(lower=1e-12))
+            - np.log10(df[true_col].clip(lower=1e-12))
         )
 
     return df
@@ -80,12 +81,17 @@ def detect_parameters(df: pd.DataFrame) -> list[str]:
     return sorted(params)
 
 
-def print_metrics_summary(df: pd.DataFrame, params: list[str], title: str = "METRICS SUMMARY"):
+def print_metrics_summary(
+    df: pd.DataFrame, params: list[str], title: str = "METRICS SUMMARY"
+):
     """Print error metrics to terminal."""
     print("\n" + "=" * 70)
     print(f"{title:^70}")
     print("=" * 70)
-    print(f"{'Variable':<12} | {'Mean Rel Er':<14} | {'Median Rel Er':<14} | {'Mean Log Er':<14}")
+    print(
+        f"{'Variable':<12} | {'Mean Rel Er':<14} | "
+        f"{'Median Rel Er':<14} | {'Mean Log Er':<14}"
+    )
     print("-" * 70)
 
     has_output = False
@@ -150,7 +156,10 @@ def plot_comparison(df: pd.DataFrame, var_name: str, output_dir: Path):
 
     # Skip if all values are NaN or non-positive
     valid_mask = (
-        (df[true_col].notna()) & (df[pred_col].notna()) & (df[true_col] > 0) & (df[pred_col] > 0)
+        (df[true_col].notna())
+        & (df[pred_col].notna())
+        & (df[true_col] > 0)
+        & (df[pred_col] > 0)
     )
     if valid_mask.sum() < 2:  # Need at least 2 points to plot
         return
@@ -192,7 +201,11 @@ def plot_parameter_space(df: pd.DataFrame, params: list[str], output_dir: Path):
 
     plt.figure(figsize=(7, 6))
     scatter = plt.scatter(
-        df[f"{p_x}_true"], df[f"{p_y}_true"], c=df[error_column], cmap="viridis", alpha=0.7
+        df[f"{p_x}_true"],
+        df[f"{p_y}_true"],
+        c=df[error_column],
+        cmap="viridis",
+        alpha=0.7,
     )
     plt.xscale("log")
     plt.yscale("log")
@@ -203,7 +216,9 @@ def plot_parameter_space(df: pd.DataFrame, params: list[str], output_dir: Path):
     plt.grid(True, which="both", alpha=0.2)
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    plt.savefig(output_dir / f"02_parameter_space_{p_x}_{p_y}.png", dpi=150, bbox_inches="tight")
+    plt.savefig(
+        output_dir / f"02_parameter_space_{p_x}_{p_y}.png", dpi=150, bbox_inches="tight"
+    )
     plt.close()
 
 
@@ -217,27 +232,39 @@ def plot_cross_parameter_errors(df: pd.DataFrame, params: list[str], output_dir:
     # Plot 1: p_y error vs p_x
     if f"{p_y}_log_err" in df.columns and f"{p_x}_true" in df.columns:
         plt.figure(figsize=(7, 6))
-        plt.scatter(np.log10(df[f"{p_x}_true"].clip(lower=1e-12)), df[f"{p_y}_log_err"], alpha=0.7)
+        plt.scatter(
+            np.log10(df[f"{p_x}_true"].clip(lower=1e-12)),
+            df[f"{p_y}_log_err"],
+            alpha=0.7,
+        )
         plt.xlabel(f"log10(True {p_x})")
         plt.ylabel(f"{p_y} Log10 Error")
         plt.title(f"{p_y} Prediction Error vs log10({p_x})")
         plt.grid(True, alpha=0.3)
 
         output_dir.mkdir(parents=True, exist_ok=True)
-        plt.savefig(output_dir / f"03_error_{p_y}_vs_{p_x}.png", dpi=150, bbox_inches="tight")
+        plt.savefig(
+            output_dir / f"03_error_{p_y}_vs_{p_x}.png", dpi=150, bbox_inches="tight"
+        )
         plt.close()
 
     # Plot 2: p_x error vs p_y
     if f"{p_x}_log_err" in df.columns and f"{p_y}_true" in df.columns:
         plt.figure(figsize=(7, 6))
-        plt.scatter(np.log10(df[f"{p_y}_true"].clip(lower=1e-12)), df[f"{p_x}_log_err"], alpha=0.7)
+        plt.scatter(
+            np.log10(df[f"{p_y}_true"].clip(lower=1e-12)),
+            df[f"{p_x}_log_err"],
+            alpha=0.7,
+        )
         plt.xlabel(f"log10(True {p_y})")
         plt.ylabel(f"{p_x} Log10 Error")
         plt.title(f"{p_x} Prediction Error vs log10({p_y})")
         plt.grid(True, alpha=0.3)
 
         output_dir.mkdir(parents=True, exist_ok=True)
-        plt.savefig(output_dir / f"03_error_{p_x}_vs_{p_y}.png", dpi=150, bbox_inches="tight")
+        plt.savefig(
+            output_dir / f"03_error_{p_x}_vs_{p_y}.png", dpi=150, bbox_inches="tight"
+        )
         plt.close()
 
 
@@ -264,12 +291,15 @@ def plot_calibration_scatter(df: pd.DataFrame, params: list[str], output_dir: Pa
         plt.grid(True, alpha=0.3)
 
         output_dir.mkdir(parents=True, exist_ok=True)
-        plt.savefig(output_dir / f"04_calibration_{p}.png", dpi=150, bbox_inches="tight")
+        plt.savefig(
+            output_dir / f"04_calibration_{p}.png", dpi=150, bbox_inches="tight"
+        )
         plt.close()
 
 
 def analyze_regime_classification(df: pd.DataFrame, output_dir: Path):
-    """Analyze regime classification (Reaction vs Diffusion Limited) if s0, r, k present."""
+    """Analyze regime classification (Reaction vs Diffusion Limited) if s0, r, k
+    present."""
     # Check if necessary columns exist
     required_cols = ["s0_true", "s0_map", "r_true", "r_map"]
     if not all(col in df.columns for col in required_cols):
@@ -291,13 +321,17 @@ def analyze_regime_classification(df: pd.DataFrame, output_dir: Path):
     labels = ["Diffusion (r ≥ s0)", "Reaction (s0 > r)"]
 
     plt.figure(figsize=(6, 5))
-    sns.heatmap(cm, annot=True, fmt="d", cmap="Blues", xticklabels=labels, yticklabels=labels)
+    sns.heatmap(
+        cm, annot=True, fmt="d", cmap="Blues", xticklabels=labels, yticklabels=labels
+    )
     plt.xlabel("Predicted Regime (MAP)")
     plt.ylabel("True Regime")
     plt.title("Regime Classification Confusion Matrix")
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    plt.savefig(output_dir / "05_regime_confusion_matrix.png", dpi=150, bbox_inches="tight")
+    plt.savefig(
+        output_dir / "05_regime_confusion_matrix.png", dpi=150, bbox_inches="tight"
+    )
     plt.close()
 
     # Print summary
@@ -318,8 +352,12 @@ def analyze_regime_classification(df: pd.DataFrame, output_dir: Path):
     print(f"\nFound {len(misclassified)} Misclassified Points (out of {len(df)})")
 
     if not misclassified.empty:
-        misclassified["true_ratio_s0_r"] = misclassified["s0_true"] / misclassified["r_true"]
-        misclassified["pred_ratio_s0_r"] = misclassified["s0_map"] / misclassified["r_map"]
+        misclassified["true_ratio_s0_r"] = (
+            misclassified["s0_true"] / misclassified["r_true"]
+        )
+        misclassified["pred_ratio_s0_r"] = (
+            misclassified["s0_map"] / misclassified["r_map"]
+        )
 
         cols_to_show = [
             "s0_true",
@@ -329,11 +367,15 @@ def analyze_regime_classification(df: pd.DataFrame, output_dir: Path):
             "r_map",
             "pred_ratio_s0_r",
         ]
-        print(misclassified[cols_to_show].to_string(index=False, float_format="{:.6f}".format))
+        print(
+            misclassified[cols_to_show].to_string(
+                index=False, float_format="{:.6f}".format
+            )
+        )
 
     # Ratio plot
     plt.figure(figsize=(6, 6))
-    scatter = plt.scatter(
+    plt.scatter(
         df["s0_true"] / df["r_true"],
         df["s0_map"] / df["r_map"],
         c=(df["true_is_reaction"] != df["pred_is_reaction"]).astype(int),
@@ -363,16 +405,25 @@ def analyze_regime_classification(df: pd.DataFrame, output_dir: Path):
     df_filtered = df[df["s0_map"] > df["r_map"]].copy()
 
     if not df_filtered.empty:
-        print(f"\n--- Metrics for Reaction-Limited Regime (s0 > r): n={len(df_filtered)} ---")
+        print(
+            "\n--- Metrics for Reaction-Limited Regime (s0 > r): "
+            f"n={len(df_filtered)} ---"
+        )
         for param in ["s0", "k", "r"]:
             if f"{param}_log_err" in df_filtered.columns:
-                print(f"  {param}: Mean Log Error = {df_filtered[f'{param}_log_err'].mean():.4f}")
+                print(
+                    f"  {param}: Mean Log Error = "
+                    f"{df_filtered[f'{param}_log_err'].mean():.4f}"
+                )
 
     print("=" * 70 + "\n")
 
 
-def determine_parameter_influence(df: pd.DataFrame, params: list[str], output_dir: Path):
-    """Determine wether the extra parameters (r, d0, CVD) actually contribute to the model in any way."""
+def determine_parameter_influence(
+    df: pd.DataFrame, params: list[str], output_dir: Path
+):
+    """Determine wether the extra parameters (r, d0, CVD) actually contribute to the
+    model in any way."""
     # if this is the base case, there is no comparison, stop function
     if len(params) <= 2 or len(params) >= 4:
         return
@@ -431,9 +482,7 @@ def plot_param_influence(df, params, output_dir):
     plt.close()
 
     plt.figure(figsize=(7, 6))
-    plt.scatter(
-        (df[f"{param_active}_pi_error"]),(df[f"{param_active}_rel_err_per"])
-    )
+    plt.scatter((df[f"{param_active}_pi_error"]), (df[f"{param_active}_rel_err_per"]))
     plt.xlabel("10log parameter influence error")
     plt.ylabel(f"MAPE of {param_active}")
     plt.yscale("log")
@@ -534,7 +583,10 @@ def main():
     )
 
     parser.add_argument(
-        "--param-influence", type=bool, default=False, help="Wether to run param analysis"
+        "--param-influence",
+        type=bool,
+        default=False,
+        help="Wether to run param analysis",
     )
 
     args = parser.parse_args()
@@ -548,8 +600,14 @@ def main():
     df = pd.read_csv(input_path)
 
     # Check for grouping columns
-    if "parameter_combination" not in df.columns or "observation_count" not in df.columns:
-        print("Error: CSV must have 'parameter_combination' and 'observation_count' columns.")
+    if (
+        "parameter_combination" not in df.columns
+        or "observation_count" not in df.columns
+    ):
+        print(
+            "Error: CSV must have 'parameter_combination' and "
+            "'observation_count' columns."
+        )
         sys.exit(1)
 
     # Get unique combinations

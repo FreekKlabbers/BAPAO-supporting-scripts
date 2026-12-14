@@ -17,7 +17,6 @@ import csv
 import json
 import re
 from pathlib import Path
-from typing import List
 
 import numpy as np
 
@@ -46,7 +45,7 @@ def extract_time_seconds(path: str) -> float | None:
     return float(match.group(1)) if match else None
 
 
-def build_observations(profile_paths: List[Path], sigma: float):
+def build_observations(profile_paths: list[Path], sigma: float):
     profiles = [load_profile(p) for p in profile_paths]
     times = [extract_time_seconds(str(p)) for p in profile_paths]
     t_ref = times[0] or 1.0
@@ -88,7 +87,9 @@ def parse_args():
     p.add_argument("--nwalkers", type=int, default=32)
     p.add_argument("--nsteps", type=int, default=4000)
     p.add_argument("--burn-frac", type=float, default=0.25)
-    p.add_argument("--output-dir", type=Path, default=REPO_ROOT / "output" / "joint_plasma")
+    p.add_argument(
+        "--output-dir", type=Path, default=REPO_ROOT / "output" / "joint_plasma"
+    )
     p.add_argument("--show-plots", action="store_true")
     return p.parse_args()
 
@@ -103,7 +104,9 @@ def main():
     t_ref = times[0] or 1.0
     dose_factors = [((t or t_ref) / t_ref if t_ref != 0 else 1.0) for t in times]
 
-    config = plasma_config(bounds={"s0": (1e-5, 1e-1), "k": (1e-6, 1e10), "r": (1e-5, 1e-1)})
+    config = plasma_config(
+        bounds={"s0": (1e-5, 1e-1), "k": (1e-6, 1e10), "r": (1e-5, 1e-1)}
+    )
     model = build_surrogate(config["names"])  # type: ignore[arg-type]
 
     results = run_mcmc(
@@ -134,9 +137,13 @@ def main():
 
     for i, p in enumerate(profile_paths):
         xi, theta = load_profile(p)
-        map_params = {n: float(v) for n, v in zip(results["parameter_names"], results["map"])}
+        map_params = {
+            n: float(v) for n, v in zip(results["parameter_names"], results["map"])
+        }
         map_params["k"] *= dose_factors[i]
-        _, pred = model.evaluate(xi, **{k: np.asarray([v]) for k, v in map_params.items()})
+        _, pred = model.evaluate(
+            xi, **{k: np.asarray([v]) for k, v in map_params.items()}
+        )
         pred = np.asarray(pred).reshape(-1)
         plot_profile_fit(
             xi_obs=xi,

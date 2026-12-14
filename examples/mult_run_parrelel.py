@@ -4,7 +4,6 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 
 import numpy as np
 import pandas as pd
-
 from plasma_tool.plasma_class import PlasmaClass
 
 # -----------------------

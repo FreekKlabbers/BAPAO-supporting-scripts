@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 import matplotlib
-import matplotlib.gridspec as gridspec
+from matplotlib import gridspec
 
 # Use a headless-safe backend so plotting works in tests and batch environments.
 matplotlib.use("Agg")
@@ -109,7 +109,9 @@ def plot_pairwise_posteriors(
         )
     else:
         if samples is None or parameter_names is None:
-            raise ValueError("Must provide either results dict OR (samples, parameter_names) tuple")
+            raise ValueError(
+                "Must provide either results dict OR (samples, parameter_names) tuple"
+            )
         samples = np.asarray(samples, dtype=float)
         parameter_names = list(parameter_names)
 
@@ -126,7 +128,9 @@ def plot_pairwise_posteriors(
         ax.set_xlabel(f"log10({parameter_names[0]})")
         ax.set_ylabel("Count")
         if truths and parameter_names[0] in truths:
-            ax.axvline(np.log10(truths[parameter_names[0]]), color="red", linestyle="--")
+            ax.axvline(
+                np.log10(truths[parameter_names[0]]), color="red", linestyle="--"
+            )
         return _finish_figure(fig, save_path=save_path, show_plot=show_plot)
 
     elif n_params == 2:
@@ -219,7 +223,12 @@ def plot_profile_observations(
 
         # if truth_profiles is not None and idx < len(truth_profiles):
         #     truth = truth_profiles[idx]
-        #     ax.plot(truth["xi_obs"], truth["theta_true"], label="Physics truth", color="black")
+        #     ax.plot(
+        #         truth["xi_obs"],
+        #         truth["theta_true"],
+        #         label="Physics truth",
+        #         color="black",
+        #     )
 
         if predicted_profiles is not None and idx < len(predicted_profiles):
             pred = predicted_profiles[idx]
@@ -287,14 +296,18 @@ def plot_prediction_comparison(
         active_params = dict(params)
         if term.transform is not None:
             active_params.update(
-                term.transform({name: np.asarray([value]) for name, value in params.items()})
+                term.transform(
+                    {name: np.asarray([value]) for name, value in params.items()}
+                )
             )
             active_params = {
-                name: float(np.asarray(value).ravel()[0]) for name, value in active_params.items()
+                name: float(np.asarray(value).ravel()[0])
+                for name, value in active_params.items()
             }
 
         _, theta_pred = model.evaluate(
-            term.xi_obs, **{name: np.asarray([value]) for name, value in active_params.items()}
+            term.xi_obs,
+            **{name: np.asarray([value]) for name, value in active_params.items()},
         )
         predicted_profiles.append(
             {
@@ -350,7 +363,9 @@ def plot_truth_vs_estimate(
     ...     {'d0_true': 1.0, 'd0_map': 1.05, 's0_true': 0.8, 's0_map': 0.78},
     ...     {'d0_true': 2.0, 'd0_map': 1.95, 's0_true': 0.6, 's0_map': 0.62}
     ... ]
-    >>> fig = plot_truth_vs_estimate(rows, parameter_names=['d0', 's0'])  # doctest: +SKIP
+    >>> fig = plot_truth_vs_estimate(  # doctest: +SKIP
+    ...     rows, parameter_names=['d0', 's0']
+    ... )
     """
     fig, axes = plt.subplots(
         1, len(parameter_names), figsize=(6 * len(parameter_names), 5), squeeze=False
@@ -414,10 +429,14 @@ def plot_chain_traces(
         raise ValueError("Results do not include a sampler object for trace plotting.")
 
     chain = np.asarray(sampler.get_chain(), dtype=float)
-    param_names = list(results.get("parameter_names", [f"p{i}" for i in range(chain.shape[-1])]))
+    param_names = list(
+        results.get("parameter_names", [f"p{i}" for i in range(chain.shape[-1])])
+    )
     n_params = chain.shape[-1]
 
-    fig, axes = plt.subplots(n_params, 1, figsize=(10, 3 * n_params), squeeze=False, sharex=True)
+    fig, axes = plt.subplots(
+        n_params, 1, figsize=(10, 3 * n_params), squeeze=False, sharex=True
+    )
     steps = np.arange(chain.shape[0])
 
     for index, name in enumerate(param_names):
@@ -478,7 +497,9 @@ def plot_bic_comparison(
 
     fig, ax = plt.subplots(figsize=(8, 5))
     bars = ax.bar(
-        labels, bic_values, color=["steelblue", "indianred", "darkseagreen"][: len(labels)]
+        labels,
+        bic_values,
+        color=["steelblue", "indianred", "darkseagreen"][: len(labels)],
     )
     ax.set_ylabel("BIC")
     ax.set_title("Model Comparison by BIC")
@@ -673,14 +694,21 @@ def plot_posterior_2d(
         p0_true = truths.get(parameter_names[0])
         p1_true = truths.get(parameter_names[1])
         if p0_true is not None and p1_true is not None:
-            ax_joint.plot(np.log10(p0_true), np.log10(p1_true), "r*", markersize=12, label="True")
+            ax_joint.plot(
+                np.log10(p0_true), np.log10(p1_true), "r*", markersize=12, label="True"
+            )
 
     ax_joint.legend(loc="upper right")
 
     # Marginal histograms
     ax_hist_x.hist(log_x, bins=bins, color="gray", edgecolor="black", density=True)
     ax_hist_y.hist(
-        log_y, bins=bins, orientation="horizontal", color="gray", edgecolor="black", density=True
+        log_y,
+        bins=bins,
+        orientation="horizontal",
+        color="gray",
+        edgecolor="black",
+        density=True,
     )
 
     # Hide redundant labels
@@ -766,7 +794,15 @@ def plot_posterior_3d_fancy(
         ax.contourf(X, Y, H_norm, levels=40, cmap="Blues")
 
         # HPD contours
-        ax.contour(X, Y, H_norm, levels=[level_95], colors="black", linewidths=2.0, linestyles="--")
+        ax.contour(
+            X,
+            Y,
+            H_norm,
+            levels=[level_95],
+            colors="black",
+            linewidths=2.0,
+            linestyles="--",
+        )
         ax.contour(X, Y, H_norm, levels=[level_68], colors="navy", linewidths=3.0)
 
         ax.set_xlim(xlog.min(), xlog.max())
@@ -787,7 +823,10 @@ def plot_posterior_3d_fancy(
         # True lines
         if truths is not None and parameter_names[i] in truths:
             ax.axvline(
-                np.log10(truths[parameter_names[i]]), color="red", linestyle="--", linewidth=2
+                np.log10(truths[parameter_names[i]]),
+                color="red",
+                linestyle="--",
+                linewidth=2,
             )
 
     # Off-diagonal: 2D density plots
@@ -823,7 +862,13 @@ def plot_posterior_3d_fancy(
     if truths is not None:
         legend_elements.append(
             Line2D(
-                [0], [0], marker="o", color="w", markerfacecolor="red", markersize=6, label="True"
+                [0],
+                [0],
+                marker="o",
+                color="w",
+                markerfacecolor="red",
+                markersize=6,
+                label="True",
             )
         )
 
@@ -875,7 +920,8 @@ def plot_posterior_corner_density(
     n_params = samples.shape[1]
     if n_params < 3:
         raise ValueError(
-            f"plot_posterior_corner_density requires at least 3 parameters, got {n_params}"
+            "plot_posterior_corner_density requires at least 3 parameters, "
+            f"got {n_params}"
         )
 
     log_samples = np.log10(np.maximum(samples, 1e-12))
@@ -910,7 +956,13 @@ def plot_posterior_corner_density(
         ax.contourf(X, Y, H_norm, levels=40, cmap="Blues")
         if level_95 > 0:
             ax.contour(
-                X, Y, H_norm, levels=[level_95], colors="black", linewidths=1.5, linestyles="--"
+                X,
+                Y,
+                H_norm,
+                levels=[level_95],
+                colors="black",
+                linewidths=1.5,
+                linestyles="--",
             )
         if level_68 > 0:
             ax.contour(X, Y, H_norm, levels=[level_68], colors="navy", linewidths=2.0)
@@ -922,9 +974,15 @@ def plot_posterior_corner_density(
         for j in range(n_params):
             ax = axes[i, j]
             if i == j:
-                ax.hist(log_samples[:, j], bins=bins, color="steelblue", edgecolor="black")
+                ax.hist(
+                    log_samples[:, j], bins=bins, color="steelblue", edgecolor="black"
+                )
                 if truths is not None and parameter_names[j] in truths:
-                    ax.axvline(np.log10(truths[parameter_names[j]]), color="red", linestyle="--")
+                    ax.axvline(
+                        np.log10(truths[parameter_names[j]]),
+                        color="red",
+                        linestyle="--",
+                    )
             else:
                 plot_2d_density(ax, log_samples[:, j], log_samples[:, i])
                 if (
@@ -960,7 +1018,13 @@ def plot_posterior_corner_density(
     if truths is not None:
         legend_elements.append(
             Line2D(
-                [0], [0], marker="o", color="w", markerfacecolor="red", markersize=6, label="True"
+                [0],
+                [0],
+                marker="o",
+                color="w",
+                markerfacecolor="red",
+                markersize=6,
+                label="True",
             )
         )
 

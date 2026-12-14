@@ -86,6 +86,4 @@ def default_physical_constraint(params: Mapping[str, float]) -> bool:
     """
     if "d0" in params and not constraint_s0_gt_d0(params):
         return False
-    if "s_CVD" in params and not constraint_s0_gt_s_cvd(params):
-        return False
-    return True
+    return "s_CVD" not in params or constraint_s0_gt_s_cvd(params)

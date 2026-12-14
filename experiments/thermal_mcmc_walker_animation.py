@@ -2,15 +2,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
 import numpy as np
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-SRC_ROOT = REPO_ROOT / "src"
-if str(SRC_ROOT) not in sys.path:
-    sys.path.insert(0, str(SRC_ROOT))
 
 from bipad.mcmc import run_mcmc
 from bipad.mcmc_animation import (
@@ -25,6 +19,8 @@ from bipad.registry import build_surrogate
 from bipad.thermal_workflow import DEFAULT_THERMAL_BOUNDS, load_thermal_profile_csv
 from bipad.tracking import NullTracker
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
 
 def _parse_walker_indices(raw_value: str | None) -> list[int] | None:
     if raw_value is None:
@@ -35,7 +31,9 @@ def _parse_walker_indices(raw_value: str | None) -> list[int] | None:
     return [int(token) for token in tokens]
 
 
-def _vectorized_profile(model, xi_obs: np.ndarray, params: dict[str, float]) -> np.ndarray:
+def _vectorized_profile(
+    model, xi_obs: np.ndarray, params: dict[str, float]
+) -> np.ndarray:
     _, theta_pred = model.evaluate(
         xi_obs,
         **{name: np.asarray([value], dtype=float) for name, value in params.items()},
@@ -58,15 +56,23 @@ def parse_args():
         "--dataset",
         type=Path,
         default=REPO_ROOT / "data" / "thermal" / "TMA_Haimi.csv",
-        help="Path to a thermal CSV dataset with Distance and Normalized signal columns.",
+        help=(
+            "Path to a thermal CSV dataset with Distance and Normalized signal columns."
+        ),
     )
-    parser.add_argument("--theta-sigma", type=float, default=0.03, help="Observation noise sigma.")
+    parser.add_argument(
+        "--theta-sigma", type=float, default=0.03, help="Observation noise sigma."
+    )
     parser.add_argument(
         "--ar", type=int, default=1000, help="Aspect ratio used in the physics model."
     )
-    parser.add_argument("--nwalkers", type=int, default=48, help="Number of emcee walkers.")
+    parser.add_argument(
+        "--nwalkers", type=int, default=48, help="Number of emcee walkers."
+    )
     parser.add_argument("--nsteps", type=int, default=100, help="Number of MCMC steps.")
-    parser.add_argument("--burn-frac", type=float, default=0.25, help="Burn-in fraction.")
+    parser.add_argument(
+        "--burn-frac", type=float, default=0.25, help="Burn-in fraction."
+    )
     parser.add_argument(
         "--postprocess-batch-size",
         type=int,
@@ -76,7 +82,10 @@ def parse_args():
     parser.add_argument(
         "--walker-indices",
         default=None,
-        help="Comma-separated walker indices to animate. If omitted, the script auto-selects.",
+        help=(
+            "Comma-separated walker indices to animate. "
+            "If omitted, the script auto-selects."
+        ),
     )
     parser.add_argument(
         "--n-tracked-walkers",
@@ -102,7 +111,9 @@ def parse_args():
         default=100,
         help="Optional upper bound on the total number of rendered frames.",
     )
-    parser.add_argument("--fps", type=int, default=12, help="Animation frames per second.")
+    parser.add_argument(
+        "--fps", type=int, default=12, help="Animation frames per second."
+    )
     parser.add_argument("--dpi", type=int, default=150, help="Output DPI.")
     parser.add_argument(
         "--posterior-background-samples",
@@ -116,9 +127,15 @@ def parse_args():
         default=REPO_ROOT / "output" / "thermal_mcmc_animation" / "thermal_walker.gif",
         help="Animation path (.gif or .mp4).",
     )
-    parser.add_argument("--seed", type=int, default=7, help="Random seed for reproducibility.")
-    parser.add_argument("--initial-s0", type=float, default=None, help="Optional initial s0 guess.")
-    parser.add_argument("--initial-k", type=float, default=None, help="Optional initial k guess.")
+    parser.add_argument(
+        "--seed", type=int, default=7, help="Random seed for reproducibility."
+    )
+    parser.add_argument(
+        "--initial-s0", type=float, default=None, help="Optional initial s0 guess."
+    )
+    parser.add_argument(
+        "--initial-k", type=float, default=None, help="Optional initial k guess."
+    )
     parser.add_argument(
         "--spread-s0",
         type=float,
@@ -134,7 +151,9 @@ def parse_args():
     parser.add_argument(
         "--true-s0", type=float, default=None, help="Optional true s0 for reference."
     )
-    parser.add_argument("--true-k", type=float, default=None, help="Optional true k for reference.")
+    parser.add_argument(
+        "--true-k", type=float, default=None, help="Optional true k for reference."
+    )
     parser.add_argument(
         "--show-plots",
         action="store_true",
@@ -212,7 +231,9 @@ def main():
         fixed_params=results["fixed_params"],
     )
 
-    map_params = _parameter_map(np.asarray(results["map"], dtype=float), parameter_names)
+    map_params = _parameter_map(
+        np.asarray(results["map"], dtype=float), parameter_names
+    )
     map_profile = _vectorized_profile(
         surrogate, np.asarray(dataset["xi_obs"], dtype=float), map_params
     )

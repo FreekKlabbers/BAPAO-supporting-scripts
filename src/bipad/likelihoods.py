@@ -16,9 +16,9 @@ Key Functions:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Callable, Protocol
+from typing import Protocol
 
 import numpy as np
 
@@ -128,7 +128,9 @@ def _flatten_observed(value) -> np.ndarray:
     return observed.reshape(-1)
 
 
-def _apply_transform(params: ParameterBatch, transform: Transform | None) -> ParameterBatch:
+def _apply_transform(
+    params: ParameterBatch, transform: Transform | None
+) -> ParameterBatch:
     """Apply optional parameter transformation.
 
     If transform is provided, applies it to parameters and updates the batch.
@@ -240,7 +242,9 @@ class ProfileObservation:
             "name": self.name or "profile",
             "num_observations": self.num_observations,
             "has_transform": self.transform is not None,
-            "transform": type(self.transform).__name__ if self.transform is not None else None,
+            "transform": type(self.transform).__name__
+            if self.transform is not None
+            else None,
             "uses_custom_predictor": self.predictor is not None,
         }
 
@@ -304,7 +308,9 @@ class GaussianObservation:
             "name": self.name or "gaussian",
             "num_observations": self.num_observations,
             "has_transform": self.transform is not None,
-            "transform": type(self.transform).__name__ if self.transform is not None else None,
+            "transform": type(self.transform).__name__
+            if self.transform is not None
+            else None,
             "uses_custom_predictor": True,
         }
 
@@ -406,4 +412,6 @@ def coerce_likelihood_term(observation) -> LikelihoodTerm:
             name=observation.get("name"),
         )
 
-    raise ValueError("Unsupported observation mapping. Expected profile observation keys.")
+    raise ValueError(
+        "Unsupported observation mapping. Expected profile observation keys."
+    )

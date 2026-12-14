@@ -48,7 +48,9 @@ if __name__ == "__main__":
         )
         cases.append(synthetic_case)
 
-    print(f"Prepared {len(cases)} validation cases, now running inference in parallel...")
+    print(
+        f"Prepared {len(cases)} validation cases, now running inference in parallel..."
+    )
     rows = run_parallel_validation(
         cases,
         output_path="output/batch_validation_results.csv",

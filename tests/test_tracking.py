@@ -41,7 +41,11 @@ class FakeMLflow:
 
     def log_artifact(self, local_path, artifact_path=None):
         artifact_name = Path(local_path).name
-        key = artifact_name if artifact_path is None else f"{artifact_path}/{artifact_name}"
+        key = (
+            artifact_name
+            if artifact_path is None
+            else f"{artifact_path}/{artifact_name}"
+        )
         self.artifacts[key] = Path(local_path).read_text(encoding="utf-8")
 
 
@@ -68,7 +72,9 @@ class TrackingTests(unittest.TestCase):
 
             self.assertIn("configs/run.json", fake_mlflow.artifacts)
             self.assertIn("notes/info.txt", fake_mlflow.artifacts)
-            self.assertEqual(json.loads(fake_mlflow.artifacts["configs/run.json"])["alpha"], 1)
+            self.assertEqual(
+                json.loads(fake_mlflow.artifacts["configs/run.json"])["alpha"], 1
+            )
             self.assertEqual(fake_mlflow.artifacts["notes/info.txt"], "hello world")
             self.assertFalse(any(staging_dir.iterdir()))
         finally:

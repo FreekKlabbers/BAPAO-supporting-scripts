@@ -3,7 +3,6 @@ from __future__ import annotations
 import math
 import pickle
 import shutil
-import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +18,8 @@ from bipad.parameters import canonicalize_param_names, model_columns_for
 from bipad.registry import build_surrogate
 from bipad.tracking import MLflowTracker, NullTracker
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
 # Standard result entry format: dict with keys dose, xi, theta, n
 # All results must be stored as lists of dicts, never tuples or mixed formats
 
@@ -30,7 +31,13 @@ MODEL_FILENAME_MAP: dict[tuple[str, ...], str] = {
     ("s0", "k", "s_CVD"): "model_final_lbfgs_dnn_thermal_cvd.weights.h5",
     ("s0", "k", "d0", "s_CVD"): "model_final_lbfgs_dnn_desorp_cvd.weights.h5",
     ("s0", "k", "r", "s_CVD"): "model_final_lbfgs_dnn_plasma_cvd.weights.h5",
-    ("s0", "k", "r", "d0", "s_CVD"): "model_final_lbfgs_dnn_desorp_recomb_cvd.weights.h5",
+    (
+        "s0",
+        "k",
+        "r",
+        "d0",
+        "s_CVD",
+    ): "model_final_lbfgs_dnn_desorp_recomb_cvd.weights.h5",
 }
 
 DATASET_PARAMETER_MAP = {
@@ -54,10 +61,6 @@ DATASET_RESULTS_SUFFIX = "_results_"
 DATASET_SETTINGS_SUFFIX = "_settings_"
 
 # for default data directory and to resolve dataset paths
-REPO_ROOT = Path(__file__).resolve().parents[2]
-SRC_ROOT = REPO_ROOT / "src"
-if str(SRC_ROOT) not in sys.path:
-    sys.path.insert(0, str(SRC_ROOT))
 
 
 @dataclass
@@ -104,7 +107,11 @@ class SurrogatePickleDataset:
         self.model_columns = tuple(model_columns)
         self.active_param_names = canonicalize_param_names(self.model_columns)
         total_indices = np.arange(len(self.results), dtype=np.int64)
-        self.indices = np.asarray(indices, dtype=np.int64) if indices is not None else total_indices
+        self.indices = (
+            np.asarray(indices, dtype=np.int64)
+            if indices is not None
+            else total_indices
+        )
         self.num = len(self.indices)
         self._rng = np.random.default_rng(seed)
 
@@ -113,7 +120,9 @@ class SurrogatePickleDataset:
         with open(path, "rb") as handle:
             data = pickle.load(handle)
         if not isinstance(data, list):
-            raise ValueError(f"Pickle file must contain a list, got {type(data).__name__}")
+            raise ValueError(
+                f"Pickle file must contain a list, got {type(data).__name__}"
+            )
         return data
 
     def _settings_key(self, column_name: str) -> str:
@@ -134,8 +143,8 @@ class SurrogatePickleDataset:
         Split the dataset into train, validation, and test sets.
 
         Returns three SurrogatePickleDataset instances with the specified splits.
-        The splits are determined by shuffling the dataset indices with the given seed and then
-        partitioning according to the specified fractions.
+        The splits are determined by shuffling the dataset indices with the given seed
+        and then partitioning according to the specified fractions.
         """
 
         total = cls(results_path, model_columns, seed=seed)
@@ -152,18 +161,21 @@ class SurrogatePickleDataset:
         rng = np.random.default_rng(seed)
         rng.shuffle(indices)
 
-        n_train = int(round(train_fraction * total.num))
-        n_val = int(round(validation_fraction * total.num))
+        n_train = round(train_fraction * total.num)
+        n_val = round(validation_fraction * total.num)
         n_test = total.num - n_train - n_val
 
         if n_train == 0:
             raise ValueError("Train split must contain at least one sample.")
         if validation_fraction > 0 and n_val == 0:
             raise ValueError(
-                "Validation split must contain at least one sample when validation_fraction > 0."
+                "Validation split must contain at least one sample when "
+                "validation_fraction > 0."
             )
         if test_fraction > 0 and n_test == 0:
-            raise ValueError("Test split must contain at least one sample when test_fraction > 0.")
+            raise ValueError(
+                "Test split must contain at least one sample when test_fraction > 0."
+            )
 
         train_indices = indices[:n_train]
         val_indices = indices[n_train : n_train + n_val]
@@ -199,9 +211,9 @@ class SurrogatePickleDataset:
             k_log_batch.append([math.log10(max(dose, 1e-7))])
             theta_batch.append([float(theta[s_idx])])
 
-            for name in param_batches:
+            for name, values in param_batches.items():
                 param_name = self._settings_key(name)
-                param_batches[name].append([float(result[0].get(param_name, 0.0))])
+                values.append([float(result[0].get(param_name, 0.0))])
 
         batch_tensors = [
             tf.constant(xi_batch, tf.float32),
@@ -217,8 +229,12 @@ class SurrogatePickleDataset:
         return batch_tensors
 
 
-def build_model_for_columns(model_columns: Sequence[str], width: int = 128, depth: int = 5):
-    return build_parameterized_dnn(model_columns=model_columns, width=width, depth=depth)
+def build_model_for_columns(
+    model_columns: Sequence[str], width: int = 128, depth: int = 5
+):
+    return build_parameterized_dnn(
+        model_columns=model_columns, width=width, depth=depth
+    )
 
 
 def _make_tracker(
@@ -293,8 +309,13 @@ def _run_lbfgs_refinement(
         with tf.GradientTape() as tape:
             loss = get_data_loss(model, data_batch)
         grads = tape.gradient(loss, trainable_vars)
-        grads = [g if g is not None else tf.zeros_like(v) for g, v in zip(grads, trainable_vars)]
-        flat_grads = tf.concat([tf.reshape(tf.convert_to_tensor(g), [-1]) for g in grads], axis=0)
+        grads = [
+            g if g is not None else tf.zeros_like(v)
+            for g, v in zip(grads, trainable_vars)
+        ]
+        flat_grads = tf.concat(
+            [tf.reshape(tf.convert_to_tensor(g), [-1]) for g in grads], axis=0
+        )
         return loss, flat_grads
 
     initial_weights = tf.concat([tf.reshape(v, [-1]) for v in trainable_vars], axis=0)
@@ -364,7 +385,8 @@ def train_surrogate(
         seed=seed,
     )
 
-    # We use the dynamic dataset for validation and testing, as that is the true target domain
+    # We use the dynamic dataset for validation and testing, as that is the true
+    # target domain
     dynamic_train, dynamic_val, dynamic_test = SurrogatePickleDataset.split(
         dynamic_results_path,
         model_columns,
@@ -379,7 +401,9 @@ def train_surrogate(
     checkpoint_dir = Path(checkpoint_dir or Path.cwd() / "checkpoints")
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     checkpoint_prefix = checkpoint_prefix or "surrogate"
-    run_name = run_name or f"{checkpoint_prefix}_{'_'.join(dynamic_train.active_param_names)}"
+    run_name = (
+        run_name or f"{checkpoint_prefix}_{'_'.join(dynamic_train.active_param_names)}"
+    )
 
     tracker = _make_tracker(experiment_name, run_name, tags, skip_mlflow, nested=nested)
     history: list[dict[str, float]] = []
@@ -442,7 +466,9 @@ def train_surrogate(
                     validation_loss = float("nan")
 
                 print(
-                    f"Epoch {epoch}/{epochs} - Train Loss: {loss:.6f} - Validation Loss: {validation_loss:.6f} - Dynamic Fraction: {dynamic_frac:.2f}"
+                    f"Epoch {epoch}/{epochs} - Train Loss: {loss:.6f} - "
+                    f"Validation Loss: {validation_loss:.6f} - "
+                    f"Dynamic Fraction: {dynamic_frac:.2f}"
                 )
 
             if epoch % log_interval == 0 or epoch == 1 or epoch == epochs:
@@ -478,9 +504,12 @@ def train_surrogate(
                     patience_counter += 1
 
                 if patience_counter >= early_stopping_patience:
-                    tracker.log_metrics({"early_stopping_epoch": float(epoch)}, step=epoch)
+                    tracker.log_metrics(
+                        {"early_stopping_epoch": float(epoch)}, step=epoch
+                    )
                     print(
-                        f"Early stopping at epoch {epoch} after {patience_counter} unimproved checks."
+                        f"Early stopping at epoch {epoch} after {patience_counter} "
+                        "unimproved checks."
                     )
                     break
 
@@ -494,13 +523,18 @@ def train_surrogate(
 
             lbfgs_bs = min(lbfgs_batch_size, batch_size * 4)
 
-            lbfgs_batch = mix_loaders(dynamic_train, full_train, lbfgs_bs, final_dynamic_frac)
+            lbfgs_batch = mix_loaders(
+                dynamic_train, full_train, lbfgs_bs, final_dynamic_frac
+            )
 
             try:
                 loss_before_lbfgs = best_loss
-                value = _run_lbfgs_refinement(model, lbfgs_batch, max_iterations=lbfgs_iterations)
+                value = _run_lbfgs_refinement(
+                    model, lbfgs_batch, max_iterations=lbfgs_iterations
+                )
                 print(
-                    f"L-BFGS refinement completed. Loss before: {loss_before_lbfgs:.6f}, Loss after: {value:.6f}"
+                    "L-BFGS refinement completed. "
+                    f"Loss before: {loss_before_lbfgs:.6f}, Loss after: {value:.6f}"
                 )
                 tracker.log_metrics(
                     {
@@ -519,9 +553,13 @@ def train_surrogate(
         final_test_loss = None
         if dynamic_test.num > 0:
             model.load_weights(best_checkpoint)
-            final_test_loss = evaluate_dataset(model, dynamic_test, batch_size, test_steps)
+            final_test_loss = evaluate_dataset(
+                model, dynamic_test, batch_size, test_steps
+            )
             tracker.log_metrics({"test_loss": final_test_loss}, step=epochs + 1)
-            history.append({"epoch": float(best_epoch), "test_loss": float(final_test_loss)})
+            history.append(
+                {"epoch": float(best_epoch), "test_loss": float(final_test_loss)}
+            )
 
         tracker.log_metrics(
             {"best_epoch": float(best_epoch), "best_loss": best_loss}, step=epochs + 2
@@ -545,7 +583,9 @@ def train_surrogate(
 
 
 def promote_best_checkpoint(
-    checkpoint_path: Path, active_param_names: tuple[str, ...], promotion_dir: Path | str
+    checkpoint_path: Path,
+    active_param_names: tuple[str, ...],
+    promotion_dir: Path | str,
 ) -> Path:
     promotion_dir = Path(promotion_dir)
     promotion_dir.mkdir(parents=True, exist_ok=True)
@@ -575,8 +615,7 @@ def _active_params_from_dataset_name(dataset_name: str) -> tuple[str, ...]:
                 else:
                     active_options.append(token)
                 remainder = remainder[len(token) :]
-                if remainder.startswith("_"):
-                    remainder = remainder[1:]
+                remainder = remainder.removeprefix("_")
                 matched = True
                 break
         if not matched:
@@ -679,7 +718,9 @@ def run_surrogate_sweep(
         mlflow.set_tracking_uri(tracking_uri)
 
     if not run_all:
-        raise ValueError("run_surrogate_sweep requires run_all=True to execute sweep runs.")
+        raise ValueError(
+            "run_surrogate_sweep requires run_all=True to execute sweep runs."
+        )
 
     checkpoint_root = Path(checkpoint_root or Path.cwd() / "checkpoints")
     results: list[TrainingResult] = []
@@ -698,7 +739,9 @@ def run_surrogate_sweep(
 
     for group in groups:
         for config in sweep_configs:
-            run_name = f"{group.name}_mixed_{config['batch_size']}_{int(config['lr'] * 1e6)}"
+            run_name = (
+                f"{group.name}_mixed_{config['batch_size']}_{int(config['lr'] * 1e6)}"
+            )
             print(f"Starting mixed curriculum training for {run_name}")
 
             if not skip_mlflow:
@@ -710,7 +753,9 @@ def run_surrogate_sweep(
                 mlflow.set_tag("mlflow.runName", group.name)
 
             for config in sweep_configs:
-                child_run_name = f"{group.name}_{config['batch_size']}_{int(config['lr'] * 1e6)}"
+                child_run_name = (
+                    f"{group.name}_{config['batch_size']}_{int(config['lr'] * 1e6)}"
+                )
                 print(f"Starting training for {child_run_name}")
 
                 result = train_surrogate(
@@ -759,7 +804,9 @@ def _settings_key(param_name: str) -> str:
     return DATASET_PARAMETER_MAP.get(param_name, param_name)
 
 
-def _resolve_dataset_paths(data_dir: Path, dataset_kind: str, dataset_name: str) -> Path:
+def _resolve_dataset_paths(
+    data_dir: Path, dataset_kind: str, dataset_name: str
+) -> Path:
     results_path = data_dir / f"{dataset_kind}_results_{dataset_name}.pkl"
     if not results_path.exists():
         raise FileNotFoundError(f"Results pickle not found: {results_path}")
@@ -815,7 +862,9 @@ def _build_scan_figure(
 
         available_profiles = 1
         if available_profiles == 0:
-            raise ValueError(f"Sample {sample_idx} does not contain any profiles to plot.")
+            raise ValueError(
+                f"Sample {sample_idx} does not contain any profiles to plot."
+            )
 
         dose_idx = int(rng.integers(available_profiles))
         dose = float(doses)
@@ -887,7 +936,9 @@ def plot_surrogate_scan(dataset_name: str):
         dataset_label=dataset_label,
     )
 
-    save_path = REPO_ROOT / "output" / f"surrogate_scan_dynamic_{dataset_name}_n{12}.png"
+    save_path = (
+        REPO_ROOT / "output" / f"surrogate_scan_dynamic_{dataset_name}_n{12}.png"
+    )
     save_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(save_path, dpi=800, bbox_inches="tight")
 

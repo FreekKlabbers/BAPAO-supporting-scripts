@@ -34,7 +34,8 @@ from bipad.synthetic import generate_synthetic_multidose_profile_case
 from bipad.tracking import MLflowTracker, NullTracker
 from bipad.utils import uniform_log_sample
 
-# Thermal bounds (r is inactive): k range from main THERMAL_K_CONFIG (-5, 1) = (1e-5, 1e1)
+# Thermal bounds (r is inactive): k range from main THERMAL_K_CONFIG (-5, 1)
+# = (1e-5, 1e1)
 THERMAL_VALIDATION_BOUNDS: dict[str, tuple[float, float]] = {
     "s0": (1e-5, 1e-1),
     "k": (1e-3, 1e1),  # Main training range from THERMAL_K_CONFIG
@@ -86,7 +87,8 @@ def CVD_sampler(s0, rng: np.random.Generator) -> float:
 
 
 # as r increases, the dose should increase exponentially to make sure there is
-# an actuall difference in the profiles. This sampler is used to get a decent dose for all
+# an actuall difference in the profiles. This sampler is used to get a decent dose
+# for all
 def recombination_dose_sampler(r) -> float:
     """Sample a multiplier value from a log-uniform distribution."""
     return 1 + 2 ** ((5 + np.log10(r)) * 5)
@@ -140,7 +142,9 @@ def _normalize_parameter_token(token: str) -> str:
     return _DATASET_TOKEN_ALIASES.get(normalized, normalized)
 
 
-def parse_parameter_combination(parameter_combination: str | Sequence[str]) -> tuple[str, ...]:
+def parse_parameter_combination(
+    parameter_combination: str | Sequence[str],
+) -> tuple[str, ...]:
     """Parse a user-facing parameter combination into canonical active names.
 
     Parameters
@@ -177,14 +181,19 @@ def parse_parameter_combination(parameter_combination: str | Sequence[str]) -> t
                         if normalized:
                             tokens.append(normalized)
                         remainder = remainder[len(token) :]
-                        if remainder.startswith("_"):
-                            remainder = remainder[1:]
+                        remainder = remainder.removeprefix("_")
                         matched = True
                         break
                 if not matched:
-                    raise ValueError(f"Unknown dataset token in parameter combination: {remainder}")
+                    raise ValueError(
+                        f"Unknown dataset token in parameter combination: {remainder}"
+                    )
     else:
-        tokens = [_normalize_parameter_token(token) for token in parameter_combination if token]
+        tokens = [
+            _normalize_parameter_token(token)
+            for token in parameter_combination
+            if token
+        ]
 
     optional = [token for token in tokens if token]
     return canonicalize_param_names(["s0", "k", *optional])
@@ -307,7 +316,9 @@ def _serialize_tracker_artifact(payload: Mapping[str, object]) -> dict[str, obje
 
 def build_synthetic_validation_cases(
     *,
-    parameter_combinations: Sequence[str | Sequence[str]] = DEFAULT_PARAMETER_COMBINATIONS,
+    parameter_combinations: Sequence[
+        str | Sequence[str]
+    ] = DEFAULT_PARAMETER_COMBINATIONS,
     bounds: Mapping[str, tuple[float, float]] | None = None,
     n_cases_per_configuration: int,
     xi_obs,
@@ -348,7 +359,9 @@ def build_synthetic_validation_cases(
         combination_name = parameter_combination_name(combination)
         # Select appropriate bounds based on parameter combination
         combination_bounds = (
-            bounds if bounds is not None else _get_validation_bounds_for_combination(combination)
+            bounds
+            if bounds is not None
+            else _get_validation_bounds_for_combination(combination)
         )
         config = make_parameter_combination_config(
             combination,
@@ -373,9 +386,13 @@ def build_synthetic_validation_cases(
 
         for truth_index, true_params in enumerate(truths):
             for observation_count in observation_counts:
-                if dose_ratios_by_count is not None and observation_count in dose_ratios_by_count:
+                if (
+                    dose_ratios_by_count is not None
+                    and observation_count in dose_ratios_by_count
+                ):
                     temp_ratios = tuple(
-                        float(value) for value in dose_ratios_by_count[observation_count]
+                        float(value)
+                        for value in dose_ratios_by_count[observation_count]
                     )
                 else:
                     if "r" not in true_params:
@@ -427,7 +444,9 @@ def build_synthetic_validation_cases(
                         "parameter_combination": combination_name,
                         "active_parameters": ",".join(resolved_param_names),
                         "observation_count": observation_count,
-                        "dose_ratios": ",".join(f"{value:.6g}" for value in dose_ratios),
+                        "dose_ratios": ",".join(
+                            f"{value:.6g}" for value in dose_ratios
+                        ),
                         "truth_index": truth_index,
                         **base_metadata,
                     },
@@ -453,7 +472,10 @@ def build_synthetic_validation_cases(
                     synthetic_case["tracker_config"] = {
                         "kind": "mlflow",
                         "experiment_name": tracker_config.get("experiment_name"),
-                        "run_name": f"{tracker_config.get('run_name_prefix', 'validation')}_{case_id}",
+                        "run_name": (
+                            f"{tracker_config.get('run_name_prefix', 'validation')}"
+                            f"_{case_id}"
+                        ),
                         "nested": bool(tracker_config.get("nested", False)),
                         "artifact_tmp_dir": tracker_config.get("artifact_tmp_dir"),
                         "tags": tags,
@@ -611,7 +633,9 @@ def summarize_inference_row(
             truth = float(true_params[name])
             row[f"{name}_true"] = truth
             row[f"{name}_abs_err"] = abs(float(estimate) - truth)
-            row[f"{name}_rel_err_per"] = abs(float(estimate) - truth) / max(truth, 1e-12) * 100.0
+            row[f"{name}_rel_err_per"] = (
+                abs(float(estimate) - truth) / max(truth, 1e-12) * 100.0
+            )
 
     if true_params is not None:
         for name, truth in true_params.items():
@@ -675,7 +699,9 @@ def run_inference_case(case: Mapping[str, object]) -> dict[str, object]:
             {
                 "case_id": case.get("case_id"),
                 "workflow": "batch_validation",
-                "parameter_combination": case.get("metadata", {}).get("parameter_combination")
+                "parameter_combination": case.get("metadata", {}).get(
+                    "parameter_combination"
+                )
                 if isinstance(case.get("metadata"), Mapping)
                 else None,
                 "observation_count": case.get("metadata", {}).get("observation_count")
@@ -693,7 +719,9 @@ def run_inference_case(case: Mapping[str, object]) -> dict[str, object]:
             )
 
         random_state = case.get("random_state")
-        if random_state is not None and not isinstance(random_state, np.random.Generator):
+        if random_state is not None and not isinstance(
+            random_state, np.random.Generator
+        ):
             random_state = np.random.default_rng(random_state)
 
         results = run_mcmc(
@@ -803,7 +831,7 @@ def run_parallel_validation(
 
                 if handle is not None:
                     rewrote_file = False
-                    new_keys = [key for key in row.keys() if key not in fieldnames]
+                    new_keys = [key for key in row if key not in fieldnames]
                     if new_keys:
                         fieldnames.extend(new_keys)
                         handle.seek(0)
@@ -812,7 +840,10 @@ def run_parallel_validation(
                         writer.writeheader()
                         writer.writerows(
                             [
-                                {key: _coerce_csv_value(value) for key, value in entry.items()}
+                                {
+                                    key: _coerce_csv_value(value)
+                                    for key, value in entry.items()
+                                }
                                 for entry in rows
                             ]
                         )
@@ -825,7 +856,10 @@ def run_parallel_validation(
                         writer = csv.DictWriter(handle, fieldnames=fieldnames)
                     if not rewrote_file:
                         writer.writerow(
-                            {key: _coerce_csv_value(value) for key, value in row.items()}
+                            {
+                                key: _coerce_csv_value(value)
+                                for key, value in row.items()
+                            }
                         )
                     handle.flush()
 
@@ -844,7 +878,9 @@ def run_parallel_validation(
     return rows
 
 
-def summarize_validation_sweep(rows: Sequence[Mapping[str, object]]) -> dict[str, object]:
+def summarize_validation_sweep(
+    rows: Sequence[Mapping[str, object]],
+) -> dict[str, object]:
     """Aggregate validation rows overall and by configuration/profile count."""
     groups: dict[tuple[object, object], list[Mapping[str, object]]] = {}
     for row in rows:
@@ -853,10 +889,17 @@ def summarize_validation_sweep(rows: Sequence[Mapping[str, object]]) -> dict[str
 
     def summarize_group(entries: Sequence[Mapping[str, object]]) -> dict[str, object]:
         summary: dict[str, object] = {"count": len(entries)}
-        for source_key in ("bic", "runtime_seconds", "acceptance_fraction", "max_loglike"):
+        for source_key in (
+            "bic",
+            "runtime_seconds",
+            "acceptance_fraction",
+            "max_loglike",
+        ):
             values = [
                 metric
-                for metric in (_coerce_metric_value(entry.get(source_key)) for entry in entries)
+                for metric in (
+                    _coerce_metric_value(entry.get(source_key)) for entry in entries
+                )
                 if metric is not None
             ]
             if values:
@@ -867,14 +910,16 @@ def summarize_validation_sweep(rows: Sequence[Mapping[str, object]]) -> dict[str
             {
                 key
                 for entry in entries
-                for key in entry.keys()
+                for key in entry
                 if isinstance(key, str) and key.endswith("_rel_err_per")
             }
         )
         for key in rel_err_keys:
             values = [
                 metric
-                for metric in (_coerce_metric_value(entry.get(key)) for entry in entries)
+                for metric in (
+                    _coerce_metric_value(entry.get(key)) for entry in entries
+                )
                 if metric is not None
             ]
             if values:
@@ -902,7 +947,9 @@ def summarize_validation_sweep(rows: Sequence[Mapping[str, object]]) -> dict[str
 
 def run_synthetic_validation_sweep(
     *,
-    parameter_combinations: Sequence[str | Sequence[str]] = DEFAULT_PARAMETER_COMBINATIONS,
+    parameter_combinations: Sequence[
+        str | Sequence[str]
+    ] = DEFAULT_PARAMETER_COMBINATIONS,
     bounds: Mapping[str, tuple[float, float]] | None = None,
     n_cases_per_configuration: int,
     xi_obs,
@@ -998,7 +1045,9 @@ def run_synthetic_validation_sweep(
                     parameter_combination_name(item) for item in parameter_combinations
                 ],
                 "observation_counts": list(observation_counts),
-                "bounds": dict(bounds) if bounds is not None else "auto-selected per combination",
+                "bounds": dict(bounds)
+                if bounds is not None
+                else "auto-selected per combination",
                 "metadata": dict(metadata or {}),
             },
             "synthetic_validation_config.json",

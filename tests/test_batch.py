@@ -25,7 +25,9 @@ class BatchFrameworkTests(unittest.TestCase):
         self.assertEqual(parse_parameter_combination(""), ("s0", "k"))
 
     def test_make_parameter_combination_config_adds_default_constraint(self):
-        config = make_parameter_combination_config("d0 s0_CVD", DEFAULT_VALIDATION_BOUNDS)
+        config = make_parameter_combination_config(
+            "d0 s0_CVD", DEFAULT_VALIDATION_BOUNDS
+        )
         self.assertEqual(config["names"], ["s0", "k", "d0", "s_CVD"])
         self.assertIn("constraint", config)
 

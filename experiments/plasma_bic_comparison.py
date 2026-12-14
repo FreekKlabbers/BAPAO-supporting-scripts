@@ -23,18 +23,10 @@ from __future__ import annotations
 
 import argparse
 import csv
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
-
-from bipad.plotting import plot_profile_fit
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-SRC_ROOT = REPO_ROOT / "src"
-if str(SRC_ROOT) not in sys.path:
-    sys.path.insert(0, str(SRC_ROOT))
 
 from bipad import (
     MLflowTracker,
@@ -50,9 +42,14 @@ from bipad import (
     plot_pairwise_posteriors,
     run_mcmc,
 )
+from bipad.plotting import plot_profile_fit
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-def _to_physical_param_map(results: Mapping[str, object], key: str = "map") -> dict[str, float]:
+def _to_physical_param_map(
+    results: Mapping[str, object], key: str = "map"
+) -> dict[str, float]:
     parameter_names = list(results["parameter_names"])
     values = np.asarray(results[key], dtype=float)
     return {name: float(values[index]) for index, name in enumerate(parameter_names)}
@@ -108,7 +105,9 @@ def load_plasma_profile_csv(path: Path) -> dict[str, object]:
     }
 
 
-def infer_dose_ratio_from_filenames(profile1_path: str, profile2_path: str) -> float | None:
+def infer_dose_ratio_from_filenames(
+    profile1_path: str, profile2_path: str
+) -> float | None:
     """Attempt to infer dose ratio from filenames (Arts 2019 convention).
 
     Looks for patterns like "SiO2_arts_120s" and extracts time in seconds.
@@ -171,20 +170,34 @@ def parse_args():
         "--dose-ratio",
         type=float,
         default=None,
-        help="Dose/time ratio between profile1 and profile2. Auto-inferred from filenames if not provided.",
+        help=(
+            "Dose/time ratio between profile1 and profile2. "
+            "Auto-inferred from filenames if not provided."
+        ),
     )
-    parser.add_argument("--theta-sigma", type=float, default=0.05, help="Observation noise sigma.")
+    parser.add_argument(
+        "--theta-sigma", type=float, default=0.05, help="Observation noise sigma."
+    )
     parser.add_argument(
         "--ar", type=int, default=1000, help="Aspect ratio used in the physics model."
     )
-    parser.add_argument("--nwalkers", type=int, default=64, help="Number of emcee walkers.")
-    parser.add_argument("--nsteps", type=int, default=10_000, help="Number of MCMC steps.")
-    parser.add_argument("--burn-frac", type=float, default=0.25, help="Burn-in fraction.")
+    parser.add_argument(
+        "--nwalkers", type=int, default=64, help="Number of emcee walkers."
+    )
+    parser.add_argument(
+        "--nsteps", type=int, default=10_000, help="Number of MCMC steps."
+    )
+    parser.add_argument(
+        "--burn-frac", type=float, default=0.25, help="Burn-in fraction."
+    )
     parser.add_argument(
         "--postprocess-batch-size",
         type=int,
         default=None,
-        help="Optional batch size for post-run likelihood scoring. Lower this if you hit RAM limits.",
+        help=(
+            "Optional batch size for post-run likelihood scoring. "
+            "Lower this if you hit RAM limits."
+        ),
     )
     parser.add_argument(
         "--output-dir",
@@ -231,11 +244,14 @@ def main():
     # Infer dose ratio if not provided
     dose_ratio = args.dose_ratio
     if dose_ratio is None:
-        dose_ratio = infer_dose_ratio_from_filenames(str(args.profile1), str(args.profile2))
+        dose_ratio = infer_dose_ratio_from_filenames(
+            str(args.profile1), str(args.profile2)
+        )
         if dose_ratio is None:
             dose_ratio = 10.0  # Default fallback
             print(
-                f"Warning: Could not infer dose ratio from filenames, using default: {dose_ratio}"
+                "Warning: Could not infer dose ratio from filenames, "
+                f"using default: {dose_ratio}"
             )
         else:
             print(f"Inferred dose ratio from filenames: {dose_ratio:.2f}")
@@ -245,7 +261,10 @@ def main():
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Setup run name
-    run_name = args.run_name or f"{profile1_data['dataset_name']}_{profile2_data['dataset_name']}"
+    run_name = (
+        args.run_name
+        or f"{profile1_data['dataset_name']}_{profile2_data['dataset_name']}"
+    )
     artifact_tmp_dir = REPO_ROOT / "experiments" / "mlflow_tmp"
 
     # Setup tracker
@@ -260,7 +279,8 @@ def main():
             import mlflow
         except ImportError as exc:
             raise SystemExit(
-                "MLflow is not installed. Install the tracking extra or rerun with --skip-mlflow."
+                "MLflow is not installed. Install the tracking extra or rerun with "
+                "--skip-mlflow."
             ) from exc
 
         if args.tracking_uri is not None:
@@ -318,7 +338,10 @@ def main():
     # Build observations for paired profiles
     # Note: Each profile may have different number of measurement points
     observations = paired_profile_observations(
-        xi_obs=(profile1_data["xi_obs"], profile2_data["xi_obs"]),  # Separate xi for each profile
+        xi_obs=(
+            profile1_data["xi_obs"],
+            profile2_data["xi_obs"],
+        ),  # Separate xi for each profile
         profiles_obs=(profile1_data["theta_obs"], profile2_data["theta_obs"]),
         sigma_profiles=args.theta_sigma,
         dose_ratio=dose_ratio,
@@ -418,7 +441,11 @@ def main():
 
                 axes[-1, 0].set_xlabel("Step")
                 fig.tight_layout()
-                fig.savefig(output_dir / f"traces_{model_name}.png", dpi=150, bbox_inches="tight")
+                fig.savefig(
+                    output_dir / f"traces_{model_name}.png",
+                    dpi=150,
+                    bbox_inches="tight",
+                )
                 if not args.show_plots:
                     import matplotlib.pyplot as plt
 
@@ -485,8 +512,14 @@ def main():
     print("\n" + "=" * 60)
     print("PLASMA BIC COMPARISON RESULTS")
     print("=" * 60)
-    print(f"Profile 1: {profile1_data['dataset_name']} ({profile1_data['num_points']} points)")
-    print(f"Profile 2: {profile2_data['dataset_name']} ({profile2_data['num_points']} points)")
+    print(
+        f"Profile 1: {profile1_data['dataset_name']} "
+        f"({profile1_data['num_points']} points)"
+    )
+    print(
+        f"Profile 2: {profile2_data['dataset_name']} "
+        f"({profile2_data['num_points']} points)"
+    )
     print(f"Dose ratio: {dose_ratio:.2f}")
     print(f"Observation noise (sigma): {args.theta_sigma}")
     print("\nModel Comparison:")

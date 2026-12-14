@@ -5,7 +5,6 @@ Generates synthetic profiles, runs MCMC inference, and produces comprehensive
 visualizations of the results. Modify parameters at the top to change inference setup.
 """
 
-import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -14,6 +13,7 @@ import numpy as np
 from bipad import (
     ALDType,
     FitModule,
+    GaussianPrior,
     ModelType,
     build_surrogate,
     load_thermal_profile_csv,
@@ -22,15 +22,12 @@ from bipad import (
     plot_pairwise_posteriors,
     plot_prediction_comparison,
     plot_profile_observations,
-    GaussianPrior,
     run_mcmc,
     single_profile_observation,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SRC_ROOT = REPO_ROOT / "src"
-if str(SRC_ROOT) not in sys.path:
-    sys.path.insert(0, str(SRC_ROOT))
+
 
 # ==============================================================================
 # CONFIGURATION: Modify these parameters to run different inference scenarios
@@ -45,7 +42,8 @@ if str(SRC_ROOT) not in sys.path:
 #   4. ["s0", "k", "s_CVD"]           - CVD process
 
 # NOTE: The following combinations are more complex
-# and generally are not trustworth. They do run, but their results are not to be trusted.
+# and generally are not trustworth. They do run, but their results are not to be
+# trusted.
 
 #   5. ["s0", "k", "d0", "r"]         - Desorption + recombination (mixed)
 #   6. ["s0", "k", "s_CVD", "r"]      - CVD with recombination
@@ -117,7 +115,9 @@ config = make_config(
     bounds=bounds,
 )
 
-print(f"Configuration: {NUM_OBSERVATIONS} observation(s), {len(PARAMETERS)} parameter(s)")
+print(
+    f"Configuration: {NUM_OBSERVATIONS} observation(s), {len(PARAMETERS)} parameter(s)"
+)
 print(f"Parameters to infer: {config['names']}")
 print()
 
@@ -137,7 +137,12 @@ s0_from_double_exp = results["sticking_prob"]
 
 plt.figure(figsize=(6, 4))
 plt.scatter(xi_obs, theta_obs, label="Observed Data", s=20)
-plt.plot(xi_obs, fitter.double_exponential(xi_obs, *popt), label="Double Exp Fit", color="red")
+plt.plot(
+    xi_obs,
+    fitter.double_exponential(xi_obs, *popt),
+    label="Double Exp Fit",
+    color="red",
+)
 plt.legend()
 plt.grid(True)
 plt.xlabel("Xi depth (-)")
@@ -156,7 +161,7 @@ prior = GaussianPrior(
         "s0": s0_from_double_exp,
     },
     sigmas={
-        "s0": 0.2 * s0_from_double_exp,   # choose width appropriately
+        "s0": 0.2 * s0_from_double_exp,  # choose width appropriately
     },
 )
 
@@ -171,7 +176,7 @@ results = run_mcmc(
     observations=observations,
     nwalkers=NWALKERS,
     nsteps=NSTEPS,
-    prior=prior
+    prior=prior,
 )
 
 print("\n" + "=" * 60)
@@ -245,8 +250,7 @@ with open(results_file, "w") as f:
     f.write(f"Number of Observations: {NUM_OBSERVATIONS}\n")
     f.write("\nTrue Parameters:\n")
     f.write("\nEstimated Parameters (MAP):\n")
-    for name, val in map_dict.items():
-        f.write(f"  {name}: {val:.6e}\n")
+    f.writelines(f"  {name}: {val:.6e}\n" for name, val in map_dict.items())
     f.write("\nMCMC Settings:\n")
     f.write(f"  Walkers: {NWALKERS}\n")
     f.write(f"  Steps: {NSTEPS}\n")

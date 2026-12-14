@@ -17,7 +17,12 @@ from collections.abc import Mapping, Sequence
 
 import numpy as np
 
-from bipad.parameters import PARAM_INDEX, PARAM_ORDER, canonicalize_param_names, model_columns_for
+from bipad.parameters import (
+    PARAM_INDEX,
+    PARAM_ORDER,
+    canonicalize_param_names,
+    model_columns_for,
+)
 
 
 def _to_numpy(value) -> np.ndarray:
@@ -103,7 +108,9 @@ class SurrogateModel:
         """
         self.model = model
         self.active_param_names = canonicalize_param_names(active_param_names)
-        self.model_columns = tuple(model_columns or model_columns_for(self.active_param_names))
+        self.model_columns = tuple(
+            model_columns or model_columns_for(self.active_param_names)
+        )
 
     def _broadcast_params(self, params: Mapping[str, object]) -> dict[str, np.ndarray]:
         """Broadcast parameters to common ensemble size.
@@ -142,7 +149,8 @@ class SurrogateModel:
                 array = np.repeat(array, n_walkers)
             elif array.size != n_walkers:
                 raise ValueError(
-                    f"Parameter '{name}' has length {array.size}, expected 1 or {n_walkers}."
+                    f"Parameter '{name}' has length {array.size}, "
+                    f"expected 1 or {n_walkers}."
                 )
             broadcast[name] = array.astype(np.float32)
 
@@ -195,7 +203,9 @@ class SurrogateModel:
         n_points = len(xi)
 
         xi_tiled = np.tile(xi, n_walkers)
-        full_inputs = np.zeros((n_walkers * n_points, len(PARAM_ORDER)), dtype=np.float32)
+        full_inputs = np.zeros(
+            (n_walkers * n_points, len(PARAM_ORDER)), dtype=np.float32
+        )
         full_inputs[:, PARAM_INDEX["xi"]] = xi_tiled
 
         for name in PARAM_ORDER[1:]:
@@ -208,7 +218,10 @@ class SurrogateModel:
 
             full_inputs[:, PARAM_INDEX[name]] = np.repeat(values, n_points)
 
-        selected_columns = [PARAM_INDEX["xi"], *[PARAM_INDEX[name] for name in self.model_columns]]
+        selected_columns = [
+            PARAM_INDEX["xi"],
+            *[PARAM_INDEX[name] for name in self.model_columns],
+        ]
         inputs = full_inputs[:, selected_columns]
 
         out = self.model(inputs, training=False)

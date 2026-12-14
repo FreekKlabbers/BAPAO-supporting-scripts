@@ -67,7 +67,9 @@ def validate_config(config: Mapping[str, object]) -> dict[str, object]:
 
     bounds = config["bounds"]
     if not isinstance(bounds, Mapping):
-        raise TypeError("Config 'bounds' must be a mapping of parameter names to tuples.")
+        raise TypeError(
+            "Config 'bounds' must be a mapping of parameter names to tuples."
+        )
 
     for name in param_names:
         if name not in bounds:

@@ -80,6 +80,7 @@ class UniformPrior:
 # Gaussian prior
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class GaussianPrior:
     """Independent Gaussian prior.
@@ -110,7 +111,9 @@ class GaussianPrior:
     def __post_init__(self):
 
         if set(self.means) != set(self.sigmas):
-            raise ValueError("'means' and 'sigmas' must contain identical parameter names.")
+            raise ValueError(
+                "'means' and 'sigmas' must contain identical parameter names."
+            )
 
         for sigma in self.sigmas.values():
             if sigma <= 0:
@@ -146,9 +149,11 @@ class GaussianPrior:
             "sigmas": self.sigmas,
         }
 
+
 # ---------------------------------------------------------------------------
 # Double exponential prior
 # --------------------------------------------------------------------------
+
 
 @dataclass
 class DoubleExpPrior:

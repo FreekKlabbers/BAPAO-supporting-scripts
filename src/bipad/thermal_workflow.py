@@ -20,10 +20,9 @@ from __future__ import annotations
 import csv
 import json
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 import numpy as np
 
@@ -121,7 +120,10 @@ def load_thermal_profile_csv(path) -> dict[str, object]:
         reader = csv.DictReader(handle)
         if reader.fieldnames is None:
             raise ValueError(f"No CSV header found in {csv_path}.")
-        if "Distance" not in reader.fieldnames or "Normalized signal" not in reader.fieldnames:
+        if (
+            "Distance" not in reader.fieldnames
+            or "Normalized signal" not in reader.fieldnames
+        ):
             raise ValueError(
                 f"{csv_path} must contain 'Distance' and 'Normalized signal' columns. "
                 f"Found {reader.fieldnames}."
@@ -248,7 +250,9 @@ def summarize_posterior(results: Mapping[str, object]) -> dict[str, object]:
     return summary
 
 
-def compare_bic_runs(run_payloads: Mapping[str, Mapping[str, object]]) -> dict[str, object]:
+def compare_bic_runs(
+    run_payloads: Mapping[str, Mapping[str, object]],
+) -> dict[str, object]:
     """Rank and compare models by BIC across multiple inference runs.
 
     Extracts BIC and metadata from run payloads, sorts by BIC (lower is better),
@@ -312,7 +316,9 @@ def _save_json(payload: Mapping[str, object], path: Path):
         json.dump(payload, handle, indent=2, sort_keys=True)
 
 
-def _to_physical_param_map(results: Mapping[str, object], key: str = "map") -> dict[str, float]:
+def _to_physical_param_map(
+    results: Mapping[str, object], key: str = "map"
+) -> dict[str, float]:
     parameter_names = list(results["parameter_names"])
     values = np.asarray(results[key], dtype=float)
     return {name: float(values[index]) for index, name in enumerate(parameter_names)}
@@ -332,7 +338,9 @@ def _metric_payload(prefix: str, params: Mapping[str, float]) -> dict[str, float
     return {f"{prefix}_{name}": float(value) for name, value in params.items()}
 
 
-def _dataset_metadata(dataset: Mapping[str, object], theta_sigma: float) -> dict[str, object]:
+def _dataset_metadata(
+    dataset: Mapping[str, object], theta_sigma: float
+) -> dict[str, object]:
     xi_obs = np.asarray(dataset["xi_obs"], dtype=float)
     theta_obs = np.asarray(dataset["theta_obs"], dtype=float)
     return {
@@ -543,14 +551,20 @@ def run_thermal_bic_comparison(
                 )
 
                 map_params = _to_physical_param_map(results, key="map")
-                physics_xi, physics_pred = physics_model.evaluate(dataset["xi_obs"], **map_params)
-                surrogate_pred = _predict_surrogate_profile(model, dataset["xi_obs"], map_params)
+                physics_xi, physics_pred = physics_model.evaluate(
+                    dataset["xi_obs"], **map_params
+                )
+                surrogate_pred = _predict_surrogate_profile(
+                    model, dataset["xi_obs"], map_params
+                )
 
                 posterior_path = model_output_dir / "posterior_pairplot.png"
                 trace_path = model_output_dir / "chain_traces.png"
                 fit_path = model_output_dir / "fit_comparison.png"
 
-                plot_pairwise_posteriors(results, save_path=posterior_path, show_plot=show_plots)
+                plot_pairwise_posteriors(
+                    results, save_path=posterior_path, show_plot=show_plots
+                )
                 plot_chain_traces(results, save_path=trace_path, show_plot=show_plots)
                 plot_profile_fit(
                     dataset["xi_obs"],
@@ -580,7 +594,7 @@ def run_thermal_bic_comparison(
                 summary["model_label"] = spec.label
                 summary["config"] = dict(config)
                 summary_path = model_output_dir / "run_summary.json"
-                #_save_json(summary, summary_path)
+                # _save_json(summary, summary_path)
 
                 child_tracker.log_metrics(
                     {
@@ -593,7 +607,9 @@ def run_thermal_bic_comparison(
                 child_tracker.log_artifact(str(posterior_path), artifact_path="figures")
                 child_tracker.log_artifact(str(trace_path), artifact_path="figures")
                 child_tracker.log_artifact(str(fit_path), artifact_path="figures")
-                #child_tracker.log_artifact(str(summary_path), artifact_path="summaries")
+                # child_tracker.log_artifact(
+                #     str(summary_path), artifact_path="summaries"
+                # )
                 child_status = "FINISHED"
             finally:
                 child_tracker.end_run(status=child_status)
@@ -614,7 +630,9 @@ def run_thermal_bic_comparison(
         comparison = compare_bic_runs(run_payloads)
         comparison_path = output_root / "bic_comparison.png"
         comparison_json_path = output_root / "bic_comparison.json"
-        plot_bic_comparison(comparison["rows"], save_path=comparison_path, show_plot=show_plots)
+        plot_bic_comparison(
+            comparison["rows"], save_path=comparison_path, show_plot=show_plots
+        )
         _save_json(comparison, comparison_json_path)
 
         tracker.log_metrics(

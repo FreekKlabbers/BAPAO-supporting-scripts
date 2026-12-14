@@ -35,4 +35,3 @@ results = run_mcmc(
 
 print("MAP:", results["map"])
 print("BIC:", results["bic"])
-

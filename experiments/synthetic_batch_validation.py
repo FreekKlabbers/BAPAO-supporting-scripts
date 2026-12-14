@@ -7,14 +7,15 @@ MLflow when enabled.
 Examples
 --------
 python experiments/synthetic_batch_validation.py --n-cases 20 --observation-counts 1 2 3
-python experiments/synthetic_batch_validation.py --parameter-combinations r_d0_s0_CVD r_s0_CVD --skip-mlflow
+python experiments/synthetic_batch_validation.py \
+    --parameter-combinations r_d0_s0_CVD r_s0_CVD --skip-mlflow
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
-import sys
 from pathlib import Path
 
 os.environ["TF_FORCE_GPU_ALLOW_GROWTH"] = "true"
@@ -31,22 +32,20 @@ if gpus:
     except RuntimeError as e:
         print(f"Memory growth error: {e}")
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-SRC_ROOT = REPO_ROOT / "src"
-if str(SRC_ROOT) not in sys.path:
-    sys.path.insert(0, str(SRC_ROOT))
-
-import contextlib
-
-from bipad import (
+# bipad imports tensorflow models, so it comes after the GPU set-up above
+from bipad import (  # noqa: E402
     DEFAULT_PARAMETER_COMBINATIONS,
     run_synthetic_validation_sweep,
 )
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Run a synthetic batch-validation sweep for bundled surrogate models."
+        description=(
+            "Run a synthetic batch-validation sweep for bundled surrogate models."
+        )
     )
     parser.add_argument(
         "--parameter-combinations",
@@ -87,7 +86,9 @@ def parse_args():
         "--max-dose-ratio",
         type=float,
         default=10.0,
-        help="Largest dose multiplier used when building multi-profile synthetic cases.",
+        help=(
+            "Largest dose multiplier used when building multi-profile synthetic cases."
+        ),
     )
     parser.add_argument("--ar", type=int, default=1000, help="Physics aspect ratio.")
     parser.add_argument(
@@ -96,9 +97,15 @@ def parse_args():
         default=250,
         help="Grid size used when generating synthetic truth profiles.",
     )
-    parser.add_argument("--nwalkers", type=int, default=64, help="Number of emcee walkers.")
-    parser.add_argument("--nsteps", type=int, default=4000, help="Number of MCMC steps.")
-    parser.add_argument("--burn-frac", type=float, default=0.25, help="Burn-in fraction.")
+    parser.add_argument(
+        "--nwalkers", type=int, default=64, help="Number of emcee walkers."
+    )
+    parser.add_argument(
+        "--nsteps", type=int, default=4000, help="Number of MCMC steps."
+    )
+    parser.add_argument(
+        "--burn-frac", type=float, default=0.25, help="Burn-in fraction."
+    )
     parser.add_argument(
         "--num-workers",
         type=int,
@@ -153,7 +160,8 @@ def main():
 
     xi_obs = np.linspace(0.0, 1.0, args.num_points)
     print(
-        f"Running synthetic validation sweep with {len(args.parameter_combinations)} parameter combinations, "
+        "Running synthetic validation sweep with "
+        f"{len(args.parameter_combinations)} parameter combinations, "
         f"{args.n_cases} cases each, and observation counts {args.observation_counts})."
     )
 
@@ -186,7 +194,8 @@ def main():
     for row in result["summary"]["by_group"]:
         print(
             f"  {row['parameter_combination']:12s} | obs={row['observation_count']} | "
-            f"count={row['count']:3d} | mean_bic={row.get('mean_bic', float('nan')):.3f}"
+            f"count={row['count']:3d} | "
+            f"mean_bic={row.get('mean_bic', float('nan')):.3f}"
         )
 
 

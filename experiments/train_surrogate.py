@@ -6,9 +6,9 @@ import matplotlib.pyplot as plt
 
 from bipad.train import (
     discover_curriculum_groups,
+    plot_surrogate_scan,
     run_surrogate_sweep,
     train_surrogate,
-    plot_surrogate_scan
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +18,10 @@ DEFAULT_CHECKPOINT_ROOT = REPO_ROOT / "experiments" / "checkpoints"
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Train surrogate models from surrogate_dataset pickles with optional MLflow tracking."
+        description=(
+            "Train surrogate models from surrogate_dataset pickles with optional "
+            "MLflow tracking."
+        )
     )
     parser.add_argument(
         "--data-dir",
@@ -28,7 +31,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--dataset-name",
         default=None,
-        help="Optional dataset identifier to train a single pair (for example 'd0_s0_CVD').",
+        help=(
+            "Optional dataset identifier to train a single pair "
+            "(for example 'd0_s0_CVD')."
+        ),
     )
     parser.add_argument(
         "--settings-path",
@@ -155,7 +161,7 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def _find_single_pair(data_dir: Path, dataset_name: str) ->  Path:
+def _find_single_pair(data_dir: Path, dataset_name: str) -> Path:
     groups = discover_curriculum_groups(data_dir)
     for pair in groups:
         if pair.name == dataset_name:
@@ -212,7 +218,6 @@ def main() -> None:
         print(json.dumps(summary, indent=2))
         return
 
-
     elif args.dataset_name:
         results_path = _find_single_pair(data_dir, args.dataset_name)
     else:
@@ -227,7 +232,7 @@ def main() -> None:
 
     for group in groups:
         if group.name == active_dataset_name:
-            #explicit assignment
+            # explicit assignment
             group = group  # type: ignore[assignment]
             break
 
@@ -261,7 +266,6 @@ def main() -> None:
     mlflow.log_metric(f"{active_dataset_name}_mean_mse", mean_mse)
 
     plt.close(fig)
-
 
     print(f"Finished training run {result.run_name}: best loss={result.best_loss:.3e}")
 

@@ -46,7 +46,9 @@ PLASMA_K_CONFIG = [
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Generate surrogate training datasets for dose-based continuum simulations."
+        description=(
+            "Generate surrogate training datasets for dose-based continuum simulations."
+        )
     )
 
     parser.add_argument(
@@ -77,19 +79,29 @@ def parse_args():
         help="Number of workers used for parallel simulation.",
     )
     parser.add_argument(
-        "--AR", type=int, default=1000, help="Aspect ratio used in each transient simulation job."
+        "--AR",
+        type=int,
+        default=1000,
+        help="Aspect ratio used in each transient simulation job.",
     )
     parser.add_argument(
-        "--seed", type=int, default=None, help="Random seed for reproducible sample generation."
+        "--seed",
+        type=int,
+        default=None,
+        help="Random seed for reproducible sample generation.",
     )
     return parser.parse_args()
 
 
-def make_dynamic_k_sampler(rng: np.random.Generator, settings: dict[str, float]) -> float:
+def make_dynamic_k_sampler(
+    rng: np.random.Generator, settings: dict[str, float]
+) -> float:
     return float((settings["r"] / settings["s0"]) * 10 ** rng.uniform(-1, 1))
 
 
-def make_dynamic_k_cvd_sampler(rng: np.random.Generator, settings: dict[str, float]) -> float:
+def make_dynamic_k_cvd_sampler(
+    rng: np.random.Generator, settings: dict[str, float]
+) -> float:
     return 8 * 1e-7 / settings["s0_CVD"] * 10 ** rng.uniform(1e-1, 1e0)
 
 
@@ -147,7 +159,9 @@ def main():
     )
 
     start_time = perf_counter()
-    dynamic_results = sim.run_transient_parallel(dynamic_settings, num_workers=args.num_workers)
+    dynamic_results = sim.run_transient_parallel(
+        dynamic_settings, num_workers=args.num_workers
+    )
     dynamic_results = reject_all_extreme_samples(dynamic_results)
     save_surrogate_results(
         output_dir,
@@ -169,7 +183,9 @@ def main():
     )
 
     start_time = perf_counter()
-    full_results = sim.run_transient_parallel(full_settings, num_workers=args.num_workers)
+    full_results = sim.run_transient_parallel(
+        full_settings, num_workers=args.num_workers
+    )
     full_results = reject_all_extreme_samples(full_results)
     save_surrogate_results(
         output_dir,

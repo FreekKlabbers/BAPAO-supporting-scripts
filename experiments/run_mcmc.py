@@ -5,11 +5,11 @@ Generates synthetic profiles, runs MCMC inference, and produces comprehensive
 visualizations of the results. Modify parameters at the top to change inference setup.
 """
 
+import time
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-import time
 
 from bipad import (
     build_surrogate,
@@ -53,7 +53,8 @@ PARAM_BOUNDS = {
 }
 
 # True parameters for synthetic data generation
-# Define values for ALL possible parameters. Only the ones in PARAMETERS will be inferred,
+# Define values for ALL possible parameters.
+# Only the ones in PARAMETERS will be inferred,
 # but the physics model may need all of them.
 TRUE_PARAMS = {
     "s0": -5.999594756336463,  # Sticking coefficient
@@ -70,7 +71,8 @@ NUM_OBSERVATIONS = 1
 XI_OBS = np.linspace(0.0, 1.0, 100)
 
 # Data generation parameters
-# Dose ratios for each observation relative to the first (only used for NUM_OBSERVATIONS > 1)
+# Dose ratios for each observation relative to the first
+# (only used for NUM_OBSERVATIONS > 1)
 DOSE_RATIOS = [1.0, 2.0, 3.0]  # For obs 1, 2, 3 (only first N are used)
 OBSERVATION_NOISE = 0.02  # Standard deviation of measurement noise
 
@@ -113,7 +115,9 @@ config = make_config(
     bounds=bounds,
 )
 
-print(f"Configuration: {NUM_OBSERVATIONS} observation(s), {len(PARAMETERS)} parameter(s)")
+print(
+    f"Configuration: {NUM_OBSERVATIONS} observation(s), {len(PARAMETERS)} parameter(s)"
+)
 print(f"Parameters to infer: {config['names']}")
 print("Parameter bounds:")
 for p in config["names"]:
@@ -127,7 +131,7 @@ print("Surrogate model built successfully")
 
 
 params = {"s0": TRUE_PARAMS["s0"], "k": TRUE_PARAMS["k"]}
-#params = {"s0": 1e-4, "k": 1/8}
+# params = {"s0": 1e-4, "k": 1/8}
 _, theta_sur_model = model.evaluate(XI_OBS, **params)
 print(theta_sur_model)
 plt.plot(XI_OBS, theta_sur_model, label="Surrogate Model Test")
@@ -158,7 +162,10 @@ synthetic_case = generate_synthetic_multidose_profile_case(
 # Extract observations from the synthetic case
 observations = synthetic_case["observations"]
 
-print(f"✓ Generated {NUM_OBSERVATIONS} synthetic observation(s) with noise σ={OBSERVATION_NOISE}")
+print(
+    f"✓ Generated {NUM_OBSERVATIONS} synthetic observation(s) "
+    f"with noise σ={OBSERVATION_NOISE}"
+)
 print(f"  Dose ratios: {dose_ratios_to_use}")
 print(f"  Truth profiles: {len(synthetic_case['truth_profiles'])} profile(s)")
 
