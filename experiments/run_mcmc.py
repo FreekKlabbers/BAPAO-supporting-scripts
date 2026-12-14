@@ -98,7 +98,9 @@ missing_params = [p for p in PARAMETERS if p not in TRUE_PARAMS]
 if missing_params:
     raise ValueError(
         f"Missing true parameter values for: {missing_params}\n"
-        f"Please add these to TRUE_PARAMS: {{{', '.join([f'"{p}": value' for p in missing_params])}}}"
+        "Please add these to TRUE_PARAMS: {"
+        + ", ".join(f'"{p}": value' for p in missing_params)
+        + "}"
     )
 
 

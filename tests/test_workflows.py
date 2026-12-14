@@ -60,8 +60,8 @@ class DummyPhysicsLikeConfigTests(unittest.TestCase):
         )
 
         self.assertEqual(row["case_id"], 3)
-        self.assertIn("s0_rel_err_%", row)
-        self.assertIn("k_rel_err_%", row)
+        self.assertIn("s0_rel_err_per", row)
+        self.assertIn("k_rel_err_per", row)
 
     def test_plot_pairwise_posteriors_can_save(self):
         results = {

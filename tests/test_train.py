@@ -3,6 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
+
 from bipad.train import (
     SurrogatePickleDataset,
     promote_best_checkpoint,
@@ -10,72 +12,52 @@ from bipad.train import (
 )
 
 
+def _write_results_pickle(path: Path, n_cases: int, n_points: int = 2) -> Path:
+    """Write a fake results pickle in the (settings, profile) format of build_trainset.
+
+    Args:
+        path (Path): Where to write the pickle.
+        n_cases (int): Number of (settings, profile) pairs.
+        n_points (int): Number of xi points per profile.
+
+    Returns:
+        Path: The path that was written.
+    """
+    settings = {"s0": 1e-2, "r": 1e-5, "d0": 1e-6, "s0_CVD": 1e-7, "AR": 1000, "k": 1e-3}
+    profile = {
+        "xi": list(np.linspace(0.1, 0.8, n_points)),
+        "theta": list(np.linspace(0.1, 0.4, n_points)),
+    }
+    path.write_bytes(pickle.dumps([(dict(settings), dict(profile)) for _ in range(n_cases)]))
+    return path
+
+
 class TrainModuleTests(unittest.TestCase):
     def test_surrogate_pickle_dataset_can_sample_a_batch(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-            settings_path = tmpdir / "dynamic_settings_base.pkl"
-            results_path = tmpdir / "dynamic_results_base.pkl"
-
-            settings = [
-                {
-                    "s0": 1e-2,
-                    "r": 1e-5,
-                    "d0": 1e-6,
-                    "s0_CVD": 1e-7,
-                    "AR": 1000,
-                    "k": 1e-3,
-                }
-            ]
-            results = [
-                {
-                    "dose": [1e-5, 1e-4],
-                    "xi": [0.1, 0.8],
-                    "theta": [[0.1, 0.2], [0.3, 0.4]],
-                    "n": [[1.0, 1.1], [0.9, 1.2]],
-                }
-            ]
-            settings_path.write_bytes(pickle.dumps(settings))
-            results_path.write_bytes(pickle.dumps(results))
+            results_path = _write_results_pickle(
+                Path(tmpdir) / "dynamic_results_base.pkl", n_cases=1
+            )
 
             dataset = SurrogatePickleDataset(
-                settings_path=settings_path,
                 results_path=results_path,
                 model_columns=("k", "s0", "r"),
                 seed=42,
             )
             batch = dataset.sample_data_batch(batch_size=3)
 
-            self.assertEqual(len(batch), 6)
-            self.assertEqual(batch[0].shape, (3, 1))
-            self.assertEqual(batch[1].shape, (3, 1))
-            self.assertEqual(batch[2].shape, (3, 1))
-            self.assertEqual(batch[-2].shape, (3, 1))
-            self.assertEqual(batch[-1].shape, (3, 1))
+            # xi, log10(k), s0, r, theta
+            self.assertEqual(len(batch), 5)
+            for tensor in batch:
+                self.assertEqual(tensor.shape, (3, 1))
 
     def test_surrogate_pickle_dataset_split_maintains_subset_sizes(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            tmpdir = Path(tmpdir)
-            settings_path = tmpdir / "dynamic_settings_base.pkl"
-            results_path = tmpdir / "dynamic_results_base.pkl"
-            settings = [
-                {"s0": 1e-2, "r": 1e-5, "d0": 1e-6, "s0_CVD": 1e-7, "AR": 1000, "k": 1e-3}
-                for _ in range(10)
-            ]
-            results = [
-                {
-                    "dose": [1e-5],
-                    "xi": [0.1],
-                    "theta": [[0.1]],
-                    "n": [[1.0]],
-                }
-                for _ in range(10)
-            ]
-            settings_path.write_bytes(pickle.dumps(settings))
-            results_path.write_bytes(pickle.dumps(results))
+            results_path = _write_results_pickle(
+                Path(tmpdir) / "dynamic_results_base.pkl", n_cases=10, n_points=1
+            )
 
             train_ds, val_ds, test_ds = SurrogatePickleDataset.split(
-                settings_path,
                 results_path,
                 ("k", "s0", "r"),
                 train_fraction=0.6,
@@ -91,27 +73,16 @@ class TrainModuleTests(unittest.TestCase):
     def test_train_surrogate_uses_validation_and_stops_early(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmpdir = Path(tmpdir)
-            settings_path = tmpdir / "dynamic_settings_base.pkl"
-            results_path = tmpdir / "dynamic_results_base.pkl"
-            settings = [
-                {"s0": 1e-2, "r": 1e-5, "d0": 1e-6, "s0_CVD": 1e-7, "AR": 1000, "k": 1e-3}
-                for _ in range(20)
-            ]
-            results = [
-                {
-                    "dose": [1e-5, 1e-4],
-                    "xi": [0.1, 0.2],
-                    "theta": [[0.1, 0.2], [0.3, 0.4]],
-                    "n": [[1.0, 1.0], [1.0, 1.0]],
-                }
-                for _ in range(20)
-            ]
-            settings_path.write_bytes(pickle.dumps(settings))
-            results_path.write_bytes(pickle.dumps(results))
+            full_results_path = _write_results_pickle(
+                tmpdir / "full_results_base.pkl", n_cases=20
+            )
+            dynamic_results_path = _write_results_pickle(
+                tmpdir / "dynamic_results_base.pkl", n_cases=20
+            )
 
             result = train_surrogate(
-                settings_path=settings_path,
-                results_path=results_path,
+                full_results_path=full_results_path,
+                dynamic_results_path=dynamic_results_path,
                 model_columns=("k", "s0", "r"),
                 batch_size=4,
                 epochs=10,

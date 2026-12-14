@@ -155,7 +155,8 @@ def log_prior_vectorized(
     if prior is not None and np.any(valid):
         params_valid = resolve_parameter_batch(theta_batch[valid], config)
         lp[valid] += prior.log_prior_vectorized(params_valid)
-        return lp
+
+    return lp
 
 
 # ---------------------------------------------------------------------------

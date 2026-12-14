@@ -19,6 +19,17 @@ class RecordingModel:
 
 
 class RegistryTests(unittest.TestCase):
+    def setUp(self):
+        """Snapshot MODEL_REGISTRY so tests that register models don't leak."""
+        saved = dict(MODEL_REGISTRY)
+
+        def restore():
+            """Put the saved registry entries back."""
+            MODEL_REGISTRY.clear()
+            MODEL_REGISTRY.update(saved)
+
+        self.addCleanup(restore)
+
     def test_bundled_registry_entries_match_promoted_weight_files(self):
         for active_param_names, weight_filename in MODEL_FILENAME_MAP.items():
             with self.subTest(active_param_names=active_param_names):
