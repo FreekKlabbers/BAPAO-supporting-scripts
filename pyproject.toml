@@ -3,12 +3,13 @@ requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
 
 [project]
-name = "BIPAD"
+# the import package is still `bipad`; this repo is the research companion to BAPAO
+name = "bipad"
 dynamic = ["version"]
-description = "Bayesian inference for parameterized ALD with modular MCMC and surrogate models"
+description = "Supporting scripts for BAPAO: surrogate training, batch validation and experiments"
 readme = "README.md"
 license = "MIT"
-requires-python = ">=3.9"
+requires-python = ">=3.11,<3.13"
 
 classifiers = [
     "License :: OSI Approved :: MIT License",
@@ -18,38 +19,42 @@ classifiers = [
 
 dependencies = [
     "emcee>=3.1.0",
+    "h5py>=3.0.0",
+    "keras>=3.0,<4",
     "matplotlib>=3.10.0",
-    "numpy>=2.0.0",
-    "scipy>=1.16.0",
+    "mlflow>=3.0.0",
+    "numpy>=2.0,<3",
     "pandas>=2.0.0",
     "scikit-learn>=1.0.0",
-    "tensorflow>=2.10",
-    "tensorflow-probability>=0.20.0",
-    "mlflow>=3.0.0",
-    "h5py>=3.0.0"
+    "scipy>=1.16.0",
+    # the environment the bundled surrogates were trained in (tensorflow 2.20, keras 3)
+    "tensorflow>=2.20,<2.21",
+    # optional L-BFGS refinement in bipad.train; on keras 3 it needs tf-keras
+    "tensorflow-probability>=0.25,<0.26",
+    "tf-keras>=2.20,<2.21",
+    # progress bars for emcee
+    "tqdm>=4.66",
 ]
 
 [project.optional-dependencies]
-dev = [
-    "ruff>=0.0.280",
-    "pytest>=7.0.0",
-    "ipython>=8.0.0",
-]
-tracking = [
-    "mlflow>=3.0.0",
-]
+# only used by experiments/analyze_batch_by_case*.py
 viz = [
     "seaborn>=0.13.0",
     "corner>=2.0.0",
 ]
 
+# installed by `uv sync` by default; needed to run the notebook in experiments/
+[dependency-groups]
+dev = [
+    "ipykernel>=6.0",
+]
 
 [tool.hatch.version]
 source = "vcs"
 fallback-version = "0.1.0dev"
 
 [tool.hatch.build.hooks.vcs]
-version-file = "./src/bipad/_version.py"
+version-file = "src/bipad/_version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = [
@@ -68,16 +73,23 @@ include = [
     "/pyproject.toml",
 ]
 
-[tool.hatch.envs.default]
-dependencies = [
-    "ipykernel",
-    "ipython",
-]
-
 [tool.ruff]
-target-version = "py39"
-line-length = 100
+target-version = "py311"
+line-length = 88
 exclude = ["*.ipynb"]
 
 [tool.ruff.lint]
-extend-select = ["F", "E", "W", "UP", "B", "C4", "SIM", "RUF"]
+extend-select = ["F", "E", "W", "I", "UP", "B", "C4", "SIM", "RUF"]
+ignore = [
+    # greek domain symbols (σ) in plot labels are intended
+    "RUF001",
+    # fixing these changes behaviour, so they wait for a review of each case:
+    # blind `except Exception`, zip() without strict=, open() without a context
+    # manager, ValueError where TypeError fits, and a self-assignment that hides a
+    # fall-through bug in experiments/train_surrogate.py
+    "BLE001",
+    "B905",
+    "SIM115",
+    "TRY004",
+    "PLW0127",
+]

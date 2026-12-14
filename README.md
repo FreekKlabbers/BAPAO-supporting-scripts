@@ -1,8 +1,53 @@
-# BIPAD
+# BIPAD: supporting scripts for BAPAO
 
-Bayesian Inference for Parameterized ALD.
+This repo holds the research code behind [BAPAO](https://github.com/FreekKlabbers/BAPAO),
+the user-facing package for Bayesian inference of ALD parameters. BAPAO is the clean,
+tested interface; this repo is the working repo it was extracted from. It keeps what
+BAPAO leaves out: generating training data, training the surrogates, synthetic batch
+validation, MLflow tracking and the experiment scripts behind the figures.
 
-`BIPAD` consolidates the duplicated MCMC and surrogate code from the existing thermo and plasma tooling into one parameter-driven framework. The new package keeps vectorized surrogate evaluation, uses a single generic MCMC engine, and selects the correct surrogate model from a registry based on the active parameter set.
+The import package is still called `bipad` (Bayesian Inference for Parameterized ALD),
+its working name. It doesn't depend on BAPAO: modules that exist in both (MCMC,
+surrogates, registry, physics, plotting, priors) are separate copies, and the BAPAO copy
+is the cleaned-up one.
+
+`bipad` merges the MCMC and surrogate code from the earlier thermo and plasma tools into
+one parameter-driven framework. It evaluates surrogates vectorised, uses one generic
+MCMC engine, and picks the surrogate model from a registry based on the active
+parameter set.
+
+## Setup
+
+The environment is managed with [uv](https://docs.astral.sh/uv/) (Python 3.11 or 3.12,
+TensorFlow 2.20). From the repo root:
+
+```bash
+uv sync                                   # creates .venv from uv.lock
+uv run python -m unittest discover -s tests -v
+uvx ruff format . && uvx ruff check .     # format and lint
+```
+
+Run scripts with `uv run`, for example `uv run python experiments/thermal_bic_comparison.py`.
+The main dependencies are numpy, scipy, pandas, scikit-learn, matplotlib, emcee (with
+tqdm for progress bars), mlflow, h5py and TensorFlow/keras (with tensorflow-probability
+and tf-keras for the optional L-BFGS refinement); `pyproject.toml` has the full list.
+Add dependencies with `uv add <package>`, which updates `pyproject.toml` and `uv.lock`.
+The optional `viz` extra (`uv sync --extra viz`) installs seaborn for
+`experiments/analyze_batch_by_case*.py`.
+
+CI (GitHub Actions, `.github/workflows/ci.yml`) runs ruff and the test suite on
+Python 3.11 and 3.12 (Linux) and Python 3.12 (Windows).
+
+## Repo layout
+
+| Folder | Contents |
+| --- | --- |
+| `src/bipad/` | the package: parameters, physics, surrogates and registry, MCMC, likelihoods, priors, plotting, plus the research-only modules (`train`, `surrogate_data`, `synthetic`, `batch`, `tracking`, `thermal_workflow`, `mcmc_animation`) |
+| `src/bipad/models/` | trained surrogate weights (`*.weights.h5`) |
+| `examples/` | short usage examples |
+| `experiments/` | research scripts: dataset generation, surrogate training and evaluation, batch validation, BIC comparisons, figures |
+| `data/` | experimental thermal and plasma ALD profiles (with the semi-raw sources) and batch-validation results |
+| `tests/` | `unittest` suite |
 
 ## What is included
 
@@ -21,13 +66,16 @@ Bayesian Inference for Parameterized ALD.
 
 ## Bundled surrogate weights
 
-The repo bundles the currently available trained weights for:
+The repo bundles trained weights for all eight parameter sets, registered in
+`src/bipad/registry.py`:
 
-- `("s0", "k")`
-- `("s0", "k", "d0")`
-- `("s0", "k", "r")`
+- thermal: `("s0", "k")`, `("s0", "k", "s_CVD")`
+- desorption: `("s0", "k", "d0")`, `("s0", "k", "d0", "s_CVD")`
+- plasma (recombination): `("s0", "k", "r")`, `("s0", "k", "r", "s_CVD")`
+- plasma with desorption: `("s0", "k", "r", "d0")`, `("s0", "k", "r", "d0", "s_CVD")`
 
-The framework is already structured to support `s_CVD`-based combinations, but no dedicated `s_CVD` weight file was present in the source repos during this refactor. Those models can be registered without code changes through the registry API.
+New parameter sets can be registered without code changes through the registry API
+(`register_model_spec`, `register_model_instance`).
 
 ## Quick start
 
@@ -67,7 +115,7 @@ See `examples/` for single-profile and paired-profile setups.
 For a real thermal dataset comparison between `(s0, k)` and `(s0, k, d0)`, use:
 
 ```bash
-python experiments/thermal_bic_comparison.py --dataset data/thermal/TMA_Arts.csv
+uv run python experiments/thermal_bic_comparison.py --dataset data/thermal/TMA_Arts.csv
 ```
 
 The workflow:
@@ -115,7 +163,7 @@ observations = [
 
 ## Tracking and model comparison
 
-`run_mcmc(..., tracker=MLflowTracker(...))` logs inference metadata and summary metrics when `mlflow` is installed through the `tracking` extra. Returned results now also include:
+`run_mcmc(..., tracker=MLflowTracker(...))` logs inference metadata and summary metrics to MLflow. Returned results also include:
 
 - `bic`
 - `max_loglike`
@@ -125,10 +173,10 @@ observations = [
 
 ## Synthetic validation and batch workflows
 
-For simulation studies where the truth is known, BIPAD now includes:
+For simulation studies where the truth is known, `bipad` includes:
 
 - `generate_synthetic_profile_case(...)`
 - `generate_synthetic_paired_profile_case(...)`
 - `run_parallel_validation(...)`
 
-These are designed to support the same “many-run” validation pattern you were using in `plasma-tool`.
+They support the same many-run validation pattern used in the earlier `plasma-tool`; `experiments/synthetic_batch_validation.py` is the command-line entry point.
