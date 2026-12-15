@@ -505,7 +505,7 @@ def plot_bic_comparison(
     ax.set_title("Model Comparison by BIC")
     ax.grid(True, axis="y", alpha=0.2)
 
-    for bar, bic_value, delta in zip(bars, bic_values, delta_values):
+    for bar, bic_value, delta in zip(bars, bic_values, delta_values, strict=True):
         label = f"{bic_value:.2f}"
         if delta is not None:
             label = f"{label}\nΔ={float(delta):.2f}"
@@ -646,7 +646,7 @@ def plot_posterior_2d(
             density_at_samples = kde(sample_points)
             map_idx = np.argmax(density_at_samples)
             map_log_x, map_log_y = log_x[map_idx], log_y[map_idx]
-        except Exception:
+        except (np.linalg.LinAlgError, ValueError):
             # Fallback if KDE fails
             map_log_x, map_log_y = np.median(log_x), np.median(log_y)
 
@@ -666,7 +666,7 @@ def plot_posterior_2d(
     try:
         kde = gaussian_kde(np.vstack([log_x, log_y]))
         Z = kde(np.vstack([X.ravel(), Y.ravel()])).reshape(X.shape)
-    except Exception:
+    except (np.linalg.LinAlgError, ValueError):
         Z = np.ones_like(X)  # Fallback uniform contours
 
     # Create figure with GridSpec layout

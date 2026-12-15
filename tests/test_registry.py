@@ -94,7 +94,10 @@ class RegistryTests(unittest.TestCase):
 
         self.assertEqual(model.last_inputs.shape, (2, 5))
         np.testing.assert_allclose(model.last_inputs[:, 0], [0.1, 0.9])
-        np.testing.assert_allclose(model.last_inputs[:, 1], np.log10([1e-2, 1e-2]))
+        # inputs are cast to float32, so compare at float32 precision
+        np.testing.assert_allclose(
+            model.last_inputs[:, 1], np.log10([1e-2, 1e-2]), rtol=1e-6
+        )
         np.testing.assert_allclose(model.last_inputs[:, 2], [1e-4, 1e-4])
         np.testing.assert_allclose(model.last_inputs[:, 3], [0.0, 0.0])
         np.testing.assert_allclose(model.last_inputs[:, 4], [1e-6, 1e-6])

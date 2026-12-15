@@ -3,10 +3,9 @@ import sys
 import unittest
 import uuid
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
-from test_mcmc import FakeEnsembleSampler
+from test_mcmc import make_fake_emcee
 
 from bipad.thermal_workflow import (
     compare_bic_runs,
@@ -92,7 +91,7 @@ class ThermalWorkflowTests(unittest.TestCase):
             def build_dummy_surrogate(config):
                 return DummySurrogateModel()
 
-            fake_emcee = SimpleNamespace(EnsembleSampler=FakeEnsembleSampler)
+            fake_emcee = make_fake_emcee()
             original_emcee = sys.modules.get("emcee")
             sys.modules["emcee"] = fake_emcee
             try:

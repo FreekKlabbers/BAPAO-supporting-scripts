@@ -18,6 +18,8 @@ from enum import Enum
 import numpy as np
 from scipy.optimize import curve_fit
 
+from bipad.parameters import S0_SLOPE_FACTOR
+
 
 class ModelType(Enum):
     DOUBLE_EXP = ("Physical (Double Exp)", "g-")
@@ -75,9 +77,9 @@ class FitModule:
 
     def _determine_values_thermal(self, A, B):
         """Standard extraction for Thermal ALD."""
-        sticking_prob = (4 / 3) * (1 / 0.79) * (B / self.AR) ** 2
-        # Apply the 0.79 correction to k as well for consistency with s0
-        dim_dose = (A * 0.79) / (B**2)
+        sticking_prob = (4 / 3) * (1 / S0_SLOPE_FACTOR) * (B / self.AR) ** 2
+        # Apply the slope correction to k as well for consistency with s0
+        dim_dose = (A * S0_SLOPE_FACTOR) / (B**2)
         return sticking_prob, dim_dose
 
     def _determine_values_plasma(self, A, B):

@@ -6,6 +6,9 @@ from typing import Any
 PARAM_ORDER = ["xi", "k", "s0", "r", "d0", "s_CVD"]
 USER_PARAM_ORDER = ["s0", "k", "r", "d0", "s_CVD"]
 REQUIRED_PARAMS = ("s0", "k")
+# slope correction of the double-exponential fit (paper Eq. 3), shared by the fitter
+# and the double-exponential prior
+S0_SLOPE_FACTOR = 0.8
 PARAM_INDEX = {name: idx for idx, name in enumerate(PARAM_ORDER)}
 USER_PARAM_INDEX = {name: idx for idx, name in enumerate(USER_PARAM_ORDER)}
 

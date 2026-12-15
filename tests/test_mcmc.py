@@ -1,9 +1,13 @@
 import sys
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from types import SimpleNamespace
 
 import numpy as np
+from scipy.stats import norm
 
+from bipad.likelihoods import GaussianObservation
 from bipad.mcmc import (
     log_likelihood_vectorized,
     log_prior_vectorized,
@@ -18,6 +22,8 @@ from bipad.presets import (
     paired_profile_observations,
     single_profile_observation,
 )
+
+RANDOM_STATE = 42
 
 
 class DummyModel:
@@ -64,6 +70,16 @@ class RecordingTracker:
         self.dict_artifacts[artifact_file] = text
 
 
+class FakeAutocorrError(Exception):
+    pass
+
+
+class FakeState:
+    def __init__(self, coords):
+        self.coords = np.asarray(coords, dtype=float)
+        self.random_state = None
+
+
 class FakeEnsembleSampler:
     def __init__(self, nwalkers, ndim, log_prob_fn, args=(), vectorize=False):
         self.nwalkers = nwalkers
@@ -73,18 +89,18 @@ class FakeEnsembleSampler:
         self.vectorize = vectorize
         self.acceptance_fraction = np.full(nwalkers, 0.5)
 
-    def run_mcmc(self, p0, nsteps, progress=True):
+    def run_mcmc(self, initial_state, nsteps, progress=True):
         chain = []
         log_prob = []
         for step in range(nsteps):
-            positions = np.asarray(p0, dtype=float) + 0.01 * step
+            positions = initial_state.coords + 0.01 * step
             chain.append(positions)
             log_prob.append(self.log_prob_fn(positions, *self.args))
         self._chain = np.asarray(chain)
         self._log_prob = np.asarray(log_prob)
 
     def get_autocorr_time(self, discard=0, c=1):
-        raise RuntimeError("autocorr not available in fake sampler")
+        raise FakeAutocorrError("autocorr not available in fake sampler")
 
     def get_log_prob(self, discard=0, flat=False, thin=1):
         result = self._log_prob[discard::thin]
@@ -97,6 +113,19 @@ class FakeEnsembleSampler:
         if flat:
             return result.reshape(-1, self.ndim)
         return result
+
+
+def make_fake_emcee() -> SimpleNamespace:
+    """Build a stand-in for the emcee module with the parts run_mcmc uses.
+
+    Returns:
+        SimpleNamespace: Fake module with EnsembleSampler, State and autocorr.
+    """
+    return SimpleNamespace(
+        EnsembleSampler=FakeEnsembleSampler,
+        State=FakeState,
+        autocorr=SimpleNamespace(AutocorrError=FakeAutocorrError),
+    )
 
 
 class MCMCTests(unittest.TestCase):
@@ -209,7 +238,7 @@ class MCMCTests(unittest.TestCase):
         self.assertEqual(observation_count(observations), 6)
 
     def test_run_mcmc_reports_bic_and_tracking(self):
-        fake_emcee = SimpleNamespace(EnsembleSampler=FakeEnsembleSampler)
+        fake_emcee = make_fake_emcee()
         tracker = RecordingTracker()
         model = DummyModel()
         config = make_config(
@@ -274,6 +303,104 @@ class MCMCTests(unittest.TestCase):
         self.assertIn("bic", tracker.metrics)
         self.assertEqual(tracker.metrics["postprocess_batch_size"], 1)
         self.assertIn("bipad_run_config.json", tracker.dict_artifacts)
+
+    def test_likelihood_term_with_wrong_shape_raises(self):
+        """A term returning one value for the whole batch is rejected, not broadcast."""
+
+        class LumpingTerm:
+            num_observations = 1
+
+            def log_likelihood_vectorized(self, model, params):
+                return np.array([-1.0])
+
+        config = make_config(
+            names=["s0", "k"], bounds={"s0": (1e-6, 1e-1), "k": (1e-3, 1e2)}
+        )
+        theta_batch = np.log10(np.array([[1e-4, 1e-1], [1e-3, 1e-2]]))
+        with self.assertRaisesRegex(ValueError, "returned shape"):
+            log_likelihood_vectorized(theta_batch, None, [LumpingTerm()], config)
+
+
+class GaussianObservationTests(unittest.TestCase):
+    def setUp(self):
+        self.params = {"s0": np.array([1e-4, 2e-4, 3e-4]), "k": np.ones(3)}
+
+    def test_scalar_observation_is_evaluated_per_walker(self):
+        """A per-walker prediction of a scalar observable gives one value per walker."""
+        obs = GaussianObservation(
+            observed=2e-4, sigma=1e-5, predictor=lambda _model, p: p["s0"]
+        )
+        result = obs.log_likelihood_vectorized(None, self.params)
+        expected = norm.logpdf(2e-4, loc=self.params["s0"], scale=1e-5)
+        self.assertEqual(result.shape, (3,))
+        np.testing.assert_allclose(result, expected)
+
+    def test_shared_prediction_is_broadcast_to_walkers(self):
+        """A prediction that ignores the parameters gives the same value per walker."""
+        obs = GaussianObservation(
+            observed=2.0, sigma=0.3, predictor=lambda _model, _p: 1.0
+        )
+        result = obs.log_likelihood_vectorized(None, self.params)
+        np.testing.assert_allclose(
+            result, np.full(3, norm.logpdf(2.0, loc=1.0, scale=0.3))
+        )
+
+    def test_prediction_with_wrong_shape_raises(self):
+        """A prediction that fits neither the walkers nor the observations fails."""
+        obs = GaussianObservation(
+            observed=[1.0, 2.0], sigma=0.1, predictor=lambda _model, _p: np.zeros(5)
+        )
+        with self.assertRaisesRegex(ValueError, "Prediction has shape"):
+            obs.log_likelihood_vectorized(None, self.params)
+
+
+class ReproducibilityTests(unittest.TestCase):
+    """run_mcmc is reproducible from random_state alone."""
+
+    def run_short(self, random_state, global_seed=0):
+        np.random.seed(global_seed)
+        model = DummyModel()
+        config = make_config(
+            names=["s0", "k"], bounds={"s0": (1e-6, 1e-1), "k": (1e-3, 1e2)}
+        )
+        xi_obs = np.linspace(0.0, 1.0, 5)
+        theta_obs = model.evaluate(xi_obs, s0=np.array([1e-2]), k=np.array([1.0]))[1]
+        # silence the tqdm progress bar
+        with redirect_stderr(StringIO()):
+            return run_mcmc(
+                model=model,
+                config=config,
+                xi_obs=xi_obs,
+                theta_obs=theta_obs,
+                theta_sigma=0.05,
+                nwalkers=8,
+                nsteps=20,
+                random_state=random_state,
+            )
+
+    def test_same_seed_gives_identical_chains(self):
+        first = self.run_short(RANDOM_STATE)
+        second = self.run_short(RANDOM_STATE)
+        np.testing.assert_array_equal(
+            first["sampler"].get_chain(), second["sampler"].get_chain()
+        )
+
+    def test_global_rng_does_not_affect_chain(self):
+        first = self.run_short(RANDOM_STATE, global_seed=1)
+        second = self.run_short(RANDOM_STATE, global_seed=2)
+        np.testing.assert_array_equal(
+            first["sampler"].get_chain(), second["sampler"].get_chain()
+        )
+
+    def test_int_seed_matches_generator(self):
+        from_int = self.run_short(RANDOM_STATE)
+        from_generator = self.run_short(np.random.default_rng(RANDOM_STATE))
+        np.testing.assert_array_equal(from_int["samples"], from_generator["samples"])
+
+    def test_different_seeds_give_different_chains(self):
+        first = self.run_short(RANDOM_STATE)
+        second = self.run_short(RANDOM_STATE + 1)
+        self.assertFalse(np.array_equal(first["samples"], second["samples"]))
 
 
 if __name__ == "__main__":

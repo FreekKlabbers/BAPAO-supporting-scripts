@@ -34,6 +34,8 @@ from typing import Protocol
 
 import numpy as np
 
+from bipad.parameters import S0_SLOPE_FACTOR
+
 ParameterBatch = dict[str, np.ndarray]
 
 
@@ -162,7 +164,7 @@ class DoubleExpPrior:
     Implements Eq. (7) of the paper
 
         ln p(s0,r)
-            = -((0.79*s0 + r - D)^2)/(2*sigma_D^2)
+            = -((0.8*s0 + r - D)^2)/(2*sigma_D^2)
 
     where
 
@@ -201,7 +203,7 @@ class DoubleExpPrior:
         if sigma is None:
             sigma = 0.5 * D
 
-        combination = 0.79 * s0 + r
+        combination = S0_SLOPE_FACTOR * s0 + r
 
         return -((combination - D) ** 2) / (2.0 * sigma**2)
 

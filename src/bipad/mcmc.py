@@ -233,7 +233,16 @@ def log_likelihood_vectorized(
     total_log_like = np.zeros(n_walkers)
 
     for observation in observations:
-        total_log_like += observation.log_likelihood_vectorized(model, params)
+        log_like = np.asarray(
+            observation.log_likelihood_vectorized(model, params), dtype=float
+        )
+        # `+=` would silently broadcast a (1,) result onto every walker
+        if log_like.shape != (n_walkers,):
+            raise ValueError(
+                f"Likelihood term {type(observation).__name__} returned shape "
+                f"{log_like.shape}, expected ({n_walkers},)."
+            )
+        total_log_like += log_like
 
     return total_log_like
 
@@ -473,7 +482,7 @@ def run_mcmc(
     initial_estimates: Mapping[str, float] | None = None,
     initial_spreads: Mapping[str, float] | None = None,
     init_theta_log: np.ndarray | None = None,
-    random_state: np.random.Generator | None = None,
+    random_state: int | np.random.Generator | None = None,
     postprocess_batch_size: int | None = None,
     tracker=None,
     prior: PriorTerm | None = None,
@@ -512,15 +521,17 @@ def run_mcmc(
         Initial position spreads in log10 space. Default: 0.5.
     init_theta_log : np.ndarray, optional
         Pre-computed initial walker positions (n_walkers, n_params) in log10 space.
-    random_state : np.random.Generator, optional
-        Random number generator for reproducibility.
+    random_state : int or np.random.Generator, optional
+        Seed or generator for reproducibility. It seeds both the initial walker
+        positions and emcee's moves, so equal seeds give identical chains. If
+        None, emcee copies the global numpy random state (np.random.seed).
     postprocess_batch_size : int, optional
         Batch size for likelihood post-processing. Default: auto-computed.
     tracker : MLflowTracker or NullTracker, optional
         Experiment tracker. Default: NullTracker.
     prior :Prior or None, optional
         Physics-informed Gaussian prior built from a double-exponential fit
-        (Eq. 7 of the paper). Constrains (0.79*s0 + r) near D = (4/3)*c^2*AR^-2.
+        (Eq. 7 of the paper). Constrains (0.8*s0 + r) near D = (4/3)*c^2*AR^-2.
         Only has effect when both 's0' and 'r' are active parameters (PEALD).
         For thermal ALD the prior silently returns 0 (flat). Construct via::
 
@@ -571,13 +582,17 @@ def run_mcmc(
     ndim = len(config["names"])  # type: ignore[arg-type]
     if ndim == 0:
         raise ValueError("At least one parameter must remain free for inference.")
+
+    # default_rng passes a Generator through unchanged and turns an int into a
+    # seeded one
+    rng = np.random.default_rng(random_state) if random_state is not None else None
     if init_theta_log is None:
         p0 = _build_initial_positions(
             config,
             nwalkers,
             initial_estimates=initial_estimates,
             initial_spreads=initial_spreads,
-            random_state=random_state,
+            random_state=rng,
             prior=prior,
         )
     else:
@@ -618,13 +633,20 @@ def run_mcmc(
             args=(config, model, observations_list, prior),
             vectorize=True,
         )
-        sampler.run_mcmc(p0, nsteps, progress=True)
+        # emcee draws its moves from a legacy RandomState that it copies from the
+        # global numpy state, so hand it one seeded from rng to make runs
+        # reproducible from random_state alone
+        initial_state = emcee.State(p0)
+        if rng is not None:
+            emcee_seed = int(rng.integers(2**32))
+            initial_state.random_state = np.random.RandomState(emcee_seed).get_state()
+        sampler.run_mcmc(initial_state, nsteps, progress=True)
 
         burn = int(burn_frac * nsteps)
         try:
             tau = sampler.get_autocorr_time(discard=burn, c=1)
             thin = int(np.min(tau) / 2) if np.min(tau) > 0 else 1
-        except Exception:
+        except emcee.autocorr.AutocorrError:
             thin = 1
 
         flat_logp = sampler.get_log_prob(discard=burn, flat=True, thin=thin)

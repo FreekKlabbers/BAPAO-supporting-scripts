@@ -221,9 +221,8 @@ class DoseBasedContinuumUnified:
         h_cvd = np.zeros(N)
         n = np.ones(N)
 
-        current_dose = 0.0
-
-        while current_dose < target_dose:
+        # fixed step count: accumulating dose_step in a float can overshoot by one step
+        for _ in range(num_time_steps):
             # Smooth free-site fraction (only ALD sites are "occupied")
             free_sites = 1.0 - theta_ald
 
@@ -244,8 +243,6 @@ class DoseBasedContinuumUnified:
             # keep both in the physically meaningful range.
             theta_ald = np.clip(theta_ald, 0.0, 1.0)
             h_cvd = np.clip(h_cvd, 0.0, np.inf)
-
-            current_dose += dose_step
 
         # Store results
         self.xi = xi

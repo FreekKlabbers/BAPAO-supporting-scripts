@@ -73,38 +73,74 @@ class LikelihoodTerm(Protocol):
         ...
 
 
-def _broadcast_prediction(prediction, observed) -> np.ndarray:
-    """Reshape prediction output to match observation broadcasting.
+def _num_walkers(params: ParameterBatch) -> int:
+    """Return the number of walkers in a parameter batch.
 
-    Handles various prediction shapes from model.evaluate() to ensure
-    compatibility with vectorized likelihood computation.
+    Parameters
+    ----------
+    params : dict[str, np.ndarray]
+        Parameter batch with one (n_walkers,) array per parameter.
+
+    Returns
+    -------
+    int
+        Number of walkers.
+
+    Raises
+    ------
+    ValueError
+        If the batch is empty.
+    """
+    if not params:
+        raise ValueError(
+            "Parameter batch is empty, cannot infer the number of walkers."
+        )
+    return max(np.atleast_1d(np.asarray(value)).shape[0] for value in params.values())
+
+
+def _broadcast_prediction(prediction, n_observed: int, n_walkers: int) -> np.ndarray:
+    """Reshape a prediction to one row per walker and one column per observation.
+
+    Accepted shapes are (n_walkers, n_observed), (n_walkers,) when n_observed is 1,
+    and a prediction shared by all walkers: a scalar or (n_observed,).
 
     Parameters
     ----------
     prediction : array-like
-        Model prediction, shape varies (scalar, 1D, or 2D).
-    observed : array-like
-        Observation data for shape reference.
+        Model or predictor output.
+    n_observed : int
+        Number of observed values the prediction is compared with.
+    n_walkers : int
+        Number of walkers in the parameter batch.
 
     Returns
     -------
     np.ndarray
-        Reshaped prediction, shape (n_walkers, -1).
+        Prediction of shape (n_walkers, n_observed).
+
+    Raises
+    ------
+    ValueError
+        If the prediction shape fits none of the accepted shapes.
     """
-    observed = np.asarray(observed, dtype=float)
     pred = np.asarray(prediction, dtype=float)
 
-    if observed.ndim == 0:
-        observed = observed.reshape(1)
-
-    if pred.ndim == observed.ndim:
-        pred = np.atleast_2d(pred)
-    elif pred.ndim == observed.ndim + 1:
-        pass
-    else:
-        pred = np.atleast_2d(pred.reshape(pred.shape[0], -1))
-
-    return pred.reshape(pred.shape[0], -1)
+    # the walker count must be passed in: inferring it from the prediction shape
+    # cannot tell (n_walkers,) for one observable apart from (n_observed,) for a
+    # single walker
+    if (
+        pred.ndim > 0
+        and pred.shape[0] == n_walkers
+        and pred.size == n_walkers * n_observed
+    ):
+        return pred.reshape(n_walkers, n_observed)
+    if pred.size == n_observed:
+        return np.broadcast_to(pred.reshape(1, n_observed), (n_walkers, n_observed))
+    raise ValueError(
+        f"Prediction has shape {pred.shape}, expected ({n_walkers}, {n_observed}), "
+        f"({n_observed},) or a scalar for {n_walkers} walkers and {n_observed} "
+        "observations."
+    )
 
 
 def _flatten_observed(value) -> np.ndarray:
@@ -212,21 +248,20 @@ class ProfileObservation:
         else:
             prediction = self.predictor(model, obs_params)
 
-        prediction = _broadcast_prediction(prediction, self.theta_obs)
+        observed = _flatten_observed(self.theta_obs)
+        prediction = _broadcast_prediction(
+            prediction, observed.size, _num_walkers(obs_params)
+        )
 
         if not np.all(np.isfinite(prediction)):
             return np.full(prediction.shape[0], -np.inf)
 
-        observed = _flatten_observed(self.theta_obs)
         sigma = _flatten_observed(self.theta_sigma)
 
         if np.any(sigma <= 0) or not np.all(np.isfinite(sigma)):
             return np.full(prediction.shape[0], -np.inf)
 
         sigma2 = sigma**2
-
-        if prediction.shape[1] != observed.size:
-            raise ValueError("Prediction/observation shape mismatch")
 
         resid = prediction - observed.reshape(1, -1)
 
@@ -295,9 +330,10 @@ class GaussianObservation:
 
     def log_likelihood_vectorized(self, model, params: ParameterBatch) -> np.ndarray:
         obs_params = _apply_transform(params, self.transform)
-        prediction = self.predictor(model, obs_params)
-        prediction = _broadcast_prediction(prediction, self.observed)
         observed = _flatten_observed(self.observed)
+        prediction = _broadcast_prediction(
+            self.predictor(model, obs_params), observed.size, _num_walkers(obs_params)
+        )
         sigma2 = _flatten_observed(self.sigma) ** 2
         resid = prediction - observed.reshape(1, -1)
         return -0.5 * np.sum((resid**2 / sigma2) + np.log(2 * np.pi * sigma2), axis=1)
